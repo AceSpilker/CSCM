@@ -52,6 +52,7 @@
     <li>View 只做三件事：权限校验、参数校验、调用 service 并返回；<b>禁止在 View 中直接调用 Certbot、SSH 或 DNS SDK</b>。</li>
     <li>Celery 任务函数是薄封装：解析参数 → 调用 service / cert_engine → 由任务基类回写状态；业务判断写在 service 里以便单元测试。</li>
     <li>所有耗时操作（Certbot、SSH、DNS API、TLS 握手、通知发送）只能出现在 Celery 任务中。</li>
+    <li>所有 <code>ssl_*</code> 模型继承 Prism <code>BaseModel</code>，自动获得 <code>id</code> 自增主键与六个基础字段，业务模型不得重复定义或改名；逻辑删除统一调用 <code>mark_deleted()</code>，并按<a href="database.html">数据库设计</a>的规则改写业务唯一键；追加型模型（任务日志、步骤、健康检查、通知记录）只创建不更新。代码中禁止对业务模型调用 <code>.delete()</code>（保留期清理任务除外）。</li>
   </ul>
 
   <h2>业务应用划分</h2>

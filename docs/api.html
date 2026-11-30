@@ -24,6 +24,7 @@
       <tr><td>认证</td><td><code>Authorization: Bearer &lt;access token&gt;</code>；access 2 小时、refresh 7 天，轮换 + 黑名单，沿用 Prism <code>/api/v1/auth/refresh/</code></td></tr>
       <tr><td>权限</td><td>每个 ViewSet 的 <code>rbac_permissions</code> 映射声明三段式权限串；服务端为准，前端隐藏按钮只是体验优化</td></tr>
       <tr><td>时间</td><td>入库 UTC（<code>USE_TZ = True</code>），出参统一 <code>YYYY-MM-DD HH:mm:ss</code>，按 <code>Asia/Shanghai</code> 展示</td></tr>
+      <tr><td>删除</td><td><code>DELETE</code> 一律逻辑删除（<code>del_flag = 1</code>），列表与详情默认不含已删数据，不提供物理删除接口；业务唯一键在删除时改写释放，同名可重新创建</td></tr>
       <tr><td>校验</td><td>参数错误返回 HTTP 422 + <code>SYS.PARAM_INVALID</code>，字段级错误放 <code>data.errors[]</code>（<code>field</code> + <code>msgCode</code>）</td></tr>
       <tr><td>HTTP 状态</td><td>沿用 Prism：可预期的业务错误（BizError）返回 <b>HTTP 200 + 业务码</b>；401 / 403 / 404 / 422 / 429 / 500 与 HTTP 状态对齐；异步受理返回 202</td></tr>
       <tr><td>OpenAPI</td><td>Prism 已接入 drf-spectacular，<code>/api/schema/</code> 自动生成，<code>/api/schema/docs/</code> 在线调试</td></tr>

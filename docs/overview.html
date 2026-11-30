@@ -82,6 +82,7 @@
       <tr><td>D11</td><td>时间存储</td><td>按原设计文档建议采用 UTC 存储（<code>USE_TZ = True</code>），前端按浏览器时区展示；证书 <code>notBefore / notAfter</code> 来自 x509，天然是 UTC。此项与 Prism 默认的 <code>USE_TZ = False</code> 不同，列为第一阶段兼容性验证项，见 <a href="plan.html">实施计划</a>。</td></tr>
       <tr><td>D12</td><td>视觉方案</td><td>浅色主题，品牌色蓝 → 紫渐变（主色 <code>#3D63F5</code>），语义化彩色状态标签；以原型的设计令牌覆盖 Prism 主题变量实现。</td></tr>
       <tr><td>D13</td><td>布局约束</td><td>全站 CSS Grid；每个菜单页的主区铺满右侧空间且不出现整体垂直滚动，只在叶子容器（表格区、列表、日志、卡片体）内滚动；表格列按优先级在窄容器下隐藏次级列，避免横向滚动。相比 Prism 默认的"主区整体滚动 + 内容限宽"，这样能保持页头、标签页与分页常驻；代价是需要按页面形态维护骨架并做尺寸自适应（<code>ResizeObserver</code>），详见 <a href="frontend.html#layout">前端设计 · 布局约束</a>。</td></tr>
+      <tr><td>D14</td><td>统一基础字段</td><td>所有表（含关联表、日志表，无例外）以 <code>id</code> 自增为主键，并统一携带 <code>del_flag</code>、<code>create_by</code>、<code>create_time</code>、<code>update_by</code>、<code>update_time</code> 六个基础字段，由 Prism <code>BaseModel</code> 提供；业务编号与主键分离；业务数据一律逻辑删除，仅保留期清理对追加型表做物理删除。代价是业务唯一键需在逻辑删除时改写释放、关联表的唯一性改由服务层加锁校验，详见 <a href="database.html">数据库设计</a>。</td></tr>
     </tbody>
   </table>
 
@@ -91,7 +92,7 @@
     <thead><tr><th>原设计文档</th><th>本设计</th><th>原因</th></tr></thead>
     <tbody>
       <tr><td>独立的后端目录（<code>apps/users</code>、<code>apps/audit_logs</code>、<code>services/*</code> 等）</td><td>业务代码收敛到 <code>apps/business/*</code>；用户、审计复用框架层</td><td>遵循 Prism"框架层只读"规则，升级框架时业务代码不受影响</td></tr>
-      <tr><td><code>created_at</code> / <code>updated_at</code></td><td><code>create_time</code> / <code>update_time</code> / <code>create_by</code> / <code>update_by</code> / <code>del_flag</code></td><td>沿用 <code>BaseModel</code>，自动获得软删除与审计字段</td></tr>
+      <tr><td><code>created_at</code> / <code>updated_at</code></td><td><code>id</code> 自增主键 + <code>del_flag</code> / <code>create_by</code> / <code>create_time</code> / <code>update_by</code> / <code>update_time</code>（六个基础字段，所有表无例外）</td><td>沿用 <code>BaseModel</code>，自动获得逻辑删除与审计字段</td></tr>
       <tr><td>"设置外键或明确的完整性约束"</td><td>Django 层声明 <code>ForeignKey(db_constraint=False)</code> + 显式索引 + 唯一约束，完整性由服务层校验</td><td>沿用 Prism"不建库级外键"约定，便于分库与数据归档</td></tr>
       <tr><td>接口不带尾斜杠（如 <code>POST /auth/login</code>）</td><td>带尾斜杠的复数资源（<code>POST /api/v1/auth/login/</code>）</td><td>与 Prism 路由一致，前端请求层零改动</td></tr>
       <tr><td>Paramiko / OpenSSH</td><td>抽象 <code>SshTransport</code> 接口，默认实现 Paramiko（同步，适合 Celery 任务）</td><td>原设计文档允许二选一；接口化后可替换为 OpenSSH 或 asyncssh</td></tr>

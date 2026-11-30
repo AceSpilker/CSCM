@@ -10,22 +10,54 @@
 <main class="doc">
 
   <h1>数据库设计：规范与业务表</h1>
-  <p class="lead">MySQL 8.0+，全部经 Django ORM 与迁移管理。本文给出建表规范、实体关系与 8 张核心业务表；任务、监控、系统类表见<a href="database-ops.html">任务 / 监控 / 系统表</a>。字段定义可直接对应 Django 模型编码。</p>
+  <p class="lead">MySQL 8.0+，全部经 Django ORM 与迁移管理。本文给出建表规范（含每张表必备的六个基础字段）、实体关系与 8 张核心业务表；任务、监控、系统类表见<a href="database-ops.html">任务 / 监控 / 系统表</a>。字段定义可直接对应 Django 模型编码。</p>
 
   <h2>建表规范</h2>
   <table>
     <thead><tr><th>项</th><th>约定</th></tr></thead>
     <tbody>
       <tr><td>引擎与字符集</td><td>InnoDB；<code>utf8mb4</code> + <code>utf8mb4_0900_ai_ci</code>（开发库 <code>cscm_dev</code> 已按此创建）</td></tr>
-      <tr><td>主键</td><td>所有业务表统一 <code>BIGINT</code> 自增主键（Django <code>BigAutoField</code>）</td></tr>
-      <tr><td>基础字段</td><td>继承 Prism <code>BaseModel</code>：<code>id</code>、<code>create_by</code>、<code>create_time</code>、<code>update_by</code>、<code>update_time</code>、<code>del_flag</code>（对应原设计文档的 <code>created_at</code> / <code>updated_at</code>，并多出操作人与软删除标记）；时间精度到秒</td></tr>
+      <tr><td>主键</td><td>所有表（含关联表、日志表，无例外）统一 <code>id BIGINT AUTO_INCREMENT PRIMARY KEY</code>（Django <code>BigAutoField</code>）。<code>id</code> 是纯技术键，只用于关联；业务编号（任务号、部署号、lineage 名）与业务唯一键都是独立字段，不占用主键；不使用联合主键，"每组内唯一"用 <code>UNIQUE</code> 索引表达</td></tr>
+      <tr><td>基础字段</td><td>每张表（无例外）统一包含六个基础字段：<code>id</code>、<code>del_flag</code>、<code>create_by</code>、<code>create_time</code>、<code>update_by</code>、<code>update_time</code>，由 Prism <code>BaseModel</code> 提供，定义见下表（对应原设计文档的 <code>created_at</code> / <code>updated_at</code>，并多出操作人与逻辑删除标记）</td></tr>
       <tr><td>表名前缀</td><td>证书业务表 <code>ssl_</code>；用户 / 角色 / 菜单 / 配置 / 审计 <code>sys_</code>（Prism）；调度与结果 <code>django_celery_*</code></td></tr>
       <tr><td>外键</td><td>模型中用 <code>ForeignKey(..., db_constraint=False)</code> 声明关系，<b>不建库级外键</b>；关联完整性由服务层校验（删除前检查关联）</td></tr>
       <tr><td>状态字段</td><td><code>VARCHAR(32)</code> + Django <code>TextChoices</code>，取值见 <a href="workflows.html">状态机</a></td></tr>
-      <tr><td>索引</td><td>高频查询与外键列显式建索引，命名 <code>idx_表名_字段</code>；唯一约束命名 <code>uk_表名_字段</code></td></tr>
+      <tr><td>索引</td><td>高频查询与外键列显式建索引，命名 <code>idx_表名_字段</code>；唯一约束命名 <code>uk_表名_字段</code>；<code>del_flag</code> 基数低，不单独建索引，作为默认过滤条件由现有索引覆盖</td></tr>
+      <tr><td>唯一键与逻辑删除</td><td>业务唯一键（服务器名、凭证名、域名、lineage 名）保留数据库唯一索引。逻辑删除时服务层在同一事务内把唯一键改写为 <code>原值__del__&lt;id&gt;</code>（超出列长时截断原值），释放原值供重新创建，完整原值保留在操作日志里；<code>ssl_certificate_domain</code> 的"一个域名只被一张有效证书覆盖"在域名行锁（<code>select_for_update</code>）内由服务层校验，不建 <code>UNIQUE(domain_id)</code>；追加型表的唯一键（任务号、部署号、<code>(task_id, seq)</code>）不参与改写</td></tr>
       <tr><td>时间存储</td><td><code>DATETIME</code>，按 UTC 存储（见概览 D11，待第一阶段验证）；证书有效期来自 x509，原生 UTC</td></tr>
-      <tr><td>删除</td><td>服务器、域名、证书、服务商、用户均为软删除（<code>del_flag</code>）；任务、日志、部署记录为追加写，不物理删除未到期数据</td></tr>
+      <tr><td>删除</td><td>业务数据一律逻辑删除：置 <code>del_flag = 1</code>，默认查询自动排除，不提供物理删除接口。追加型表同样带六个基础字段，但只追加、不更新，<code>del_flag</code> 恒为 0；保留期清理任务对其过期数据的物理删除是唯一例外（见<a href="database-ops.html">数据保留策略</a>）</td></tr>
       <tr><td>迁移</td><td>只通过 <code>makemigrations</code> / <code>migrate</code> 管理结构，迁移文件纳入版本库</td></tr>
+    </tbody>
+  </table>
+
+  <h3>六个基础字段（每张表必备）</h3>
+  <p>无论业务表、关联表还是日志表，都统一带下面六个字段，由 Prism <code>BaseModel</code>（<code>apps/common/models.py</code>）提供；业务模型不得重复定义、不得改名改型。下文各表只列业务字段，并以脚注标注这六个字段。</p>
+  <table>
+    <thead><tr><th>字段</th><th>类型与约束</th><th>维护方式</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code></td><td>BIGINT · AUTO_INCREMENT · PRIMARY KEY</td><td>纯技术自增键，只用于关联；关联表、日志表同样使用，不用业务编号代替</td></tr>
+      <tr><td><code>del_flag</code></td><td>TINYINT(1) · NOT NULL · DEFAULT 0</td><td>逻辑删除标记：0 正常 / 1 已删除。默认管理器 <code>objects</code> 自动过滤已删数据，需要时显式用 <code>all_objects</code>；置位统一走 <code>mark_deleted(user_id)</code></td></tr>
+      <tr><td><code>create_by</code></td><td>BIGINT · NULL</td><td>创建人（<code>sys_user.id</code>），保存时由 <code>fill_audit_user()</code> 从当前登录用户填充；Beat / 补偿等系统任务写入时为空</td></tr>
+      <tr><td><code>create_time</code></td><td>DATETIME · NOT NULL</td><td>创建时间，<code>auto_now_add</code>，UTC 存储，精度到秒</td></tr>
+      <tr><td><code>update_by</code></td><td>BIGINT · NULL</td><td>最后更新人，填充方式同 <code>create_by</code></td></tr>
+      <tr><td><code>update_time</code></td><td>DATETIME · NOT NULL</td><td>最后更新时间，<code>auto_now</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>各表的基础字段语义</h3>
+  <p>六个字段在每张表上都存在，但按表类型使用方式不同：</p>
+  <table>
+    <thead><tr><th>表</th><th>类型</th><th><code>del_flag</code></th><th><code>update_by / update_time</code></th></tr></thead>
+    <tbody>
+      <tr><td><code>ssl_server</code> · <code>ssl_ssh_credential</code> · <code>ssl_domain</code> · <code>ssl_dns_provider</code> · <code>ssl_certificate</code> · <code>ssl_notification_channel</code></td><td>业务实体</td><td>逻辑删除：置 1，释放业务唯一键；删除前检查关联</td><td>维护</td></tr>
+      <tr><td><code>ssl_certificate_domain</code></td><td>关联表</td><td>随证书归档一起置 1，即"释放域名"</td><td>维护</td></tr>
+      <tr><td><code>ssl_deployment</code></td><td>业务记录（审计）</td><td>恒 0，不删除</td><td>维护（状态推进时回写）</td></tr>
+      <tr><td><code>ssl_task</code></td><td>业务记录</td><td>恒 0，不删除；FAILED / CANCELLED 任务长期保留</td><td>维护（任务执行回写，<code>update_by</code> 为空）</td></tr>
+      <tr><td><code>ssl_deployment_step</code></td><td>追加型</td><td>恒 0</td><td>维护（步骤执行回写，<code>update_by</code> 为空）</td></tr>
+      <tr><td><code>ssl_alert</code></td><td>业务记录</td><td>恒 0；已恢复的告警按保留期清理</td><td>维护（确认 / 恢复时）</td></tr>
+      <tr><td><code>ssl_task_log</code> · <code>ssl_health_check</code> · <code>ssl_notification_log</code></td><td>追加型</td><td>恒 0</td><td>不维护（等于创建时的值）</td></tr>
+      <tr><td><code>sys_*</code>（Prism）</td><td>框架表</td><td>逻辑删除，规则同上（Prism 已实现）</td><td>维护</td></tr>
+      <tr><td><code>django_celery_beat_*</code> · <code>django_celery_results</code></td><td>第三方表</td><td colspan="2">不套用本规范：表结构由插件维护，是唯一的例外</td></tr>
     </tbody>
   </table>
 
@@ -51,7 +83,7 @@
         <div class="dg-row">
           <div class="dg-box dg-c-violet"><b>ssl_certificate</b><span>证书元数据</span></div>
           <span class="dg-h"><i>1 : N</i></span>
-          <div class="dg-box dg-c-violet"><b>ssl_certificate_domain</b><span>证书覆盖的域名（每域名唯一）</span></div>
+          <div class="dg-box dg-c-violet"><b>ssl_certificate_domain</b><span>证书覆盖的域名（有效记录中每域名唯一）</span></div>
           <span class="dg-h"><i>N : 1</i></span>
           <div class="dg-box"><b>ssl_domain</b><span>—</span></div>
         </div>
@@ -71,9 +103,9 @@
       <tr><td>服务器 → 域名</td><td>1 : N</td><td><code>ssl_domain.server_id</code></td><td>域名必须归属一台服务器</td></tr>
       <tr><td>DNS 服务商 → 域名</td><td>1 : N</td><td><code>ssl_domain.dns_provider_id</code></td><td>服务商须能管理该域名所在 Zone</td></tr>
       <tr><td>服务器 → 证书</td><td>1 : N</td><td><code>ssl_certificate.server_id</code></td><td>证书的所有域名必须属于这台服务器</td></tr>
-      <tr><td>证书 ↔ 域名</td><td>1 : N</td><td><code>ssl_certificate_domain(certificate_id, domain_id)</code></td><td><code>UNIQUE(domain_id)</code>：一个域名同一时间只被一张证书覆盖</td></tr>
+      <tr><td>证书 ↔ 域名</td><td>1 : N</td><td><code>ssl_certificate_domain(certificate_id, domain_id)</code></td><td>有效记录中一个域名只被一张证书覆盖：服务层在域名行锁内校验（<code>UNIQUE(domain_id)</code> 会阻止归档后的域名被新证书复用，故不建）</td></tr>
       <tr><td>证书 → 部署</td><td>1 : N</td><td><code>ssl_deployment.certificate_id</code></td><td>部署的服务器必须等于证书的目标服务器</td></tr>
-      <tr><td>部署 → 步骤日志</td><td>1 : N</td><td><code>ssl_deployment_step.deployment_id</code></td><td>随部署记录级联清理</td></tr>
+      <tr><td>部署 → 步骤日志</td><td>1 : N</td><td><code>ssl_deployment_step.deployment_id</code></td><td>随部署记录长期保留，不删除</td></tr>
       <tr><td>证书 / 服务器 / 域名 → 任务</td><td>1 : N（可空）</td><td><code>ssl_task.certificate_id / server_id / domain_id</code></td><td>全量类任务（如续期检查）三者皆空</td></tr>
     </tbody>
   </table>
@@ -82,8 +114,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>主键</td></tr>
-      <tr><td>server_name</td><td>VARCHAR(128)</td><td>NOT NULL · <code>uk_server_server_name</code></td><td>服务器名称，全局唯一</td></tr>
+            <tr><td>server_name</td><td>VARCHAR(128)</td><td>NOT NULL · <code>uk_server_server_name</code></td><td>服务器名称，全局唯一</td></tr>
       <tr><td>host</td><td>VARCHAR(255)</td><td>NOT NULL</td><td>IP 或主机名</td></tr>
       <tr><td>ssh_port</td><td>INT</td><td>NOT NULL · 默认 22</td><td>SSH 端口</td></tr>
       <tr><td>ssh_username</td><td>VARCHAR(64)</td><td>NOT NULL</td><td>专用部署用户</td></tr>
@@ -103,7 +134,7 @@
       <tr><td>dir_perm_status</td><td>VARCHAR(32)</td><td>—</td><td>OK / WARN / UNKNOWN（证书目录权限）</td></tr>
       <tr><td>last_check_time</td><td>DATETIME</td><td>NULL</td><td>最近检测时间</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>备注</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code>：create_by · create_time · update_by · update_time · del_flag</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -112,8 +143,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>credential_name</td><td>VARCHAR(128)</td><td>NOT NULL · UNIQUE</td><td>凭证名称</td></tr>
+            <tr><td>credential_name</td><td>VARCHAR(128)</td><td>NOT NULL · UNIQUE</td><td>凭证名称</td></tr>
       <tr><td>key_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>ed25519 / rsa / ecdsa</td></tr>
       <tr><td>private_key_ciphertext</td><td>TEXT</td><td>NOT NULL</td><td>私钥 PEM 加密后的密文（<code>EncryptedTextField</code>）</td></tr>
       <tr><td>private_key_version</td><td>VARCHAR(16)</td><td>NOT NULL</td><td>加密主密钥版本号，用于轮换</td></tr>
@@ -121,7 +151,7 @@
       <tr><td>passphrase_ciphertext</td><td>TEXT</td><td>NULL</td><td>私钥口令（如有），同样加密</td></tr>
       <tr><td>last_used_time</td><td>DATETIME</td><td>NULL</td><td>最近一次用于连接的时间</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>—</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -129,8 +159,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>domain_name</td><td>VARCHAR(255)</td><td>NOT NULL · <code>uk_domain_domain_name</code></td><td>小写 Punycode，全局唯一</td></tr>
+            <tr><td>domain_name</td><td>VARCHAR(255)</td><td>NOT NULL · <code>uk_domain_domain_name</code></td><td>小写 Punycode，全局唯一</td></tr>
       <tr><td>server_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_domain_server_id</code></td><td>所属服务器</td></tr>
       <tr><td>dns_provider_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_domain_dns_provider_id</code></td><td>DNS 服务商</td></tr>
       <tr><td>validation_type</td><td>VARCHAR(32)</td><td>默认 <code>dns-01</code></td><td>验证方式（V2.0 固定）</td></tr>
@@ -139,7 +168,7 @@
       <tr><td>last_dns_check_time</td><td>DATETIME</td><td>NULL</td><td>最近检测时间</td></tr>
       <tr><td>status</td><td>VARCHAR(32)</td><td><code>idx_domain_status</code></td><td>ACTIVE / DISABLED</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>—</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -147,8 +176,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>provider_name</td><td>VARCHAR(128)</td><td>NOT NULL</td><td>显示名称</td></tr>
+            <tr><td>provider_name</td><td>VARCHAR(128)</td><td>NOT NULL</td><td>显示名称</td></tr>
       <tr><td>provider_type</td><td>VARCHAR(64)</td><td>NOT NULL · <code>idx_dns_provider_type</code></td><td>cloudflare / aliyun / dnspod / huaweicloud / route53 / rfc2136 …</td></tr>
       <tr><td>strategy</td><td>VARCHAR(32)</td><td>NOT NULL</td><td><code>certbot_plugin</code> / <code>manual_hook</code></td></tr>
       <tr><td>certbot_plugin</td><td>VARCHAR(64)</td><td>NULL</td><td>策略为官方插件时的插件名，如 <code>dns-cloudflare</code></td></tr>
@@ -164,7 +192,7 @@
       <tr><td>status</td><td>VARCHAR(32)</td><td><code>idx_dns_provider_status</code></td><td>ENABLED / DISABLED / ERROR</td></tr>
       <tr><td>last_check_time</td><td>DATETIME</td><td>NULL</td><td>最近凭证测试时间</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>—</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -173,8 +201,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>certificate_name</td><td>VARCHAR(128)</td><td>NOT NULL</td><td>证书名称</td></tr>
+            <tr><td>certificate_name</td><td>VARCHAR(128)</td><td>NOT NULL</td><td>证书名称</td></tr>
       <tr><td>lineage_name</td><td>VARCHAR(255)</td><td>NOT NULL · <code>uk_certificate_lineage</code></td><td>Certbot <code>--cert-name</code>，与 lineage 目录一一对应</td></tr>
       <tr><td>primary_domain</td><td>VARCHAR(255)</td><td>NOT NULL · <code>idx_certificate_primary_domain</code></td><td>主域名</td></tr>
       <tr><td>server_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_certificate_server_id</code></td><td>目标服务器</td></tr>
@@ -194,7 +221,7 @@
       <tr><td>deployed_version · deployed_checksum</td><td>VARCHAR(64) · VARCHAR(128)</td><td>NULL</td><td>服务器上 <code>current</code> 指向的版本与校验值</td></tr>
       <tr><td>error_message</td><td>TEXT</td><td>NULL</td><td>最近一次失败原因</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>—</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
   <p><code>deployed_checksum</code> 与当前证书 <code>fingerprint_sha256</code> 不一致，即表示"中央已续期但服务器尚未拿到最新证书"，是补偿部署任务的判断依据。</p>
@@ -203,11 +230,10 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>certificate_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_cert_domain_certificate</code></td><td>证书</td></tr>
-      <tr><td>domain_id</td><td>BIGINT</td><td>NOT NULL · <code>uk_cert_domain_domain</code></td><td>域名；<b>唯一约束保证一个域名只被一张证书覆盖</b></td></tr>
+            <tr><td>certificate_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_cert_domain_certificate</code></td><td>证书</td></tr>
+      <tr><td>domain_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_cert_domain_domain</code></td><td>域名；<b>有效记录中一个域名只被一张证书覆盖</b>（服务层在域名行锁内校验，见建表规范）</td></tr>
       <tr><td>is_primary</td><td>TINYINT(1)</td><td>默认 0</td><td>是否为主域名</td></tr>
-      <tr><td colspan="4">+ <code>UNIQUE(certificate_id, domain_id)</code> 与 <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间；另有 <code>UNIQUE(certificate_id, domain_id)</code></td></tr>
     </tbody>
   </table>
 
@@ -215,8 +241,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>deploy_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>部署编号 <code>D-yyyyMMdd-NNNN</code></td></tr>
+            <tr><td>deploy_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>部署编号 <code>D-yyyyMMdd-NNNN</code></td></tr>
       <tr><td>certificate_id · server_id</td><td>BIGINT</td><td>NOT NULL · 各建索引</td><td>证书、目标服务器</td></tr>
       <tr><td>task_id</td><td>BIGINT</td><td>NULL · <code>idx_deployment_task</code></td><td>对应的 CERT_DEPLOY / CERT_ROLLBACK 任务</td></tr>
       <tr><td>release_version</td><td>VARCHAR(64)</td><td>NOT NULL</td><td>版本目录名 <code>yyyyMMddHHmmss</code></td></tr>
@@ -229,18 +254,18 @@
       <tr><td>trigger_type</td><td>VARCHAR(32)</td><td>—</td><td>manual / scheduled / hook / compensate</td></tr>
       <tr><td>deploy_time · rollback_time</td><td>DATETIME</td><td>NULL</td><td>部署 / 回滚时间</td></tr>
       <tr><td>rollback_task_id</td><td>BIGINT</td><td>NULL</td><td>执行回滚的任务</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
   <table>
     <thead><tr><th>步骤日志字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>deployment_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_dep_step_deployment</code></td><td>部署记录</td></tr>
+            <tr><td>deployment_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_dep_step_deployment</code></td><td>部署记录</td></tr>
       <tr><td>step_no · step_code</td><td>INT · VARCHAR(64)</td><td><code>UNIQUE(deployment_id, step_no)</code></td><td>步骤序号与编码（CONNECT、UPLOAD … ROLLBACK）</td></tr>
       <tr><td>step_status</td><td>VARCHAR(32)</td><td>—</td><td>PENDING / RUNNING / SUCCESS / FAILED / SKIPPED</td></tr>
       <tr><td>output</td><td>TEXT</td><td>—</td><td>远程命令输出（已脱敏，最长 16 KB）</td></tr>
       <tr><td>started_at · finished_at · duration_ms</td><td>DATETIME · DATETIME · INT</td><td>—</td><td>耗时统计</td></tr>
+<tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 

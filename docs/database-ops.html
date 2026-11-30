@@ -17,8 +17,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>task_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>任务编号</td></tr>
+            <tr><td>task_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>任务编号</td></tr>
       <tr><td>task_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>SERVER_CHECK · DNS_CHECK · CERT_ISSUE · CERT_RENEW · CERT_DEPLOY · CERT_VERIFY · NGINX_CHECK · HTTPS_CHECK · CERT_ROLLBACK · NOTIFICATION</td></tr>
       <tr><td>task_name</td><td>VARCHAR(255)</td><td>NOT NULL</td><td>展示名称，如"部署证书 api.example.com → api-node-01"</td></tr>
       <tr><td>certificate_id · server_id · domain_id · deployment_id</td><td>BIGINT</td><td>NULL · 各建索引</td><td>关联对象；全量任务为空</td></tr>
@@ -34,7 +33,9 @@
       <tr><td>start_time · end_time · duration_ms</td><td>DATETIME · DATETIME · INT</td><td>—</td><td>执行时间与耗时</td></tr>
       <tr><td>result_summary</td><td>TEXT</td><td>NULL</td><td>结果摘要，如"签发成功，2027-02-08 到期"</td></tr>
       <tr><td>error_code · error_message</td><td>VARCHAR(64) · TEXT</td><td>—</td><td>错误分类码与具体原因</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段。联合索引：<code>idx_task_status_time(task_status, create_time)</code> · <code>idx_task_cert_time(certificate_id, create_time)</code> · <code>idx_task_type_status(task_type, task_status)</code></td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间；联合索引见下</td></tr>
+      
+<tr><td colspan="4">联合索引：<code>idx_task_status_time(task_status, create_time)</code> · <code>idx_task_cert_time(certificate_id, create_time)</code> · <code>idx_task_type_status(task_type, task_status)</code></td></tr>
     </tbody>
   </table>
 
@@ -42,13 +43,13 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>task_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_task_log_task</code></td><td>任务</td></tr>
+            <tr><td>task_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_task_log_task</code></td><td>任务</td></tr>
       <tr><td>seq</td><td>INT</td><td>NOT NULL · <code>UNIQUE(task_id, seq)</code></td><td>任务内自增序号，保证顺序</td></tr>
       <tr><td>level</td><td>VARCHAR(16)</td><td>NOT NULL</td><td>DEBUG / INFO / STEP / WARN / ERROR / SUCCESS</td></tr>
       <tr><td>step</td><td>VARCHAR(64)</td><td>NULL</td><td>所属步骤编码</td></tr>
       <tr><td>message</td><td>TEXT</td><td>NOT NULL</td><td>日志内容（已脱敏，单条最长 8 KB）</td></tr>
       <tr><td>log_time</td><td>DATETIME(3)</td><td>—</td><td>毫秒精度，用于计算步骤耗时</td></tr>
+<tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
   <p>写入方式：任务执行过程中先把日志缓存在 Redis 列表 <code>cscm:task:log:{task_id}</code>（前端实时轮询读取），任务进入终态后批量写入 <code>ssl_task_log</code> 并删除缓存键。这样既保证执行期间日志可见，又避免逐条写库。</p>
@@ -57,8 +58,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>alert_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>告警编号 <code>A-yyyyMMdd-NNNN</code></td></tr>
+            <tr><td>alert_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>告警编号 <code>A-yyyyMMdd-NNNN</code></td></tr>
       <tr><td>alert_type</td><td>VARCHAR(64)</td><td>NOT NULL · <code>idx_alert_type</code></td><td>CERT_EXPIRING · CERT_EXPIRED · ISSUE_FAILED · RENEW_FAILED · SSH_FAILED · HOST_KEY_MISMATCH · DEPLOY_FAILED · NGINX_CHECK_FAILED · HTTPS_FAILED · DNS_VERIFY_FAILED · DNS_CREDENTIAL_EXPIRED · TASK_FAILED · SCHEDULE_PAUSED</td></tr>
       <tr><td>level</td><td>VARCHAR(16)</td><td>NOT NULL · <code>idx_alert_level</code></td><td>INFO / WARN / CRITICAL</td></tr>
       <tr><td>title · content</td><td>VARCHAR(255) · TEXT</td><td>NOT NULL</td><td>标题与正文</td></tr>
@@ -69,7 +69,7 @@
       <tr><td>first_seen_at · last_seen_at</td><td>DATETIME</td><td>—</td><td>首次 / 最近发生时间</td></tr>
       <tr><td>acked_by · acked_at · resolved_at</td><td>VARCHAR(64) · DATETIME · DATETIME</td><td>NULL</td><td>确认人、确认时间、恢复时间</td></tr>
       <tr><td>channels_json</td><td>JSON</td><td>—</td><td>已推送的渠道列表</td></tr>
-      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+      <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -77,8 +77,7 @@
   <table>
     <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
-      <tr><td>certificate_id · server_id · task_id</td><td>BIGINT</td><td><code>idx_health_cert</code></td><td>关联对象</td></tr>
+            <tr><td>certificate_id · server_id · task_id</td><td>BIGINT</td><td><code>idx_health_cert</code></td><td>关联对象</td></tr>
       <tr><td>domain_name</td><td>VARCHAR(255)</td><td>NOT NULL</td><td>被检测域名</td></tr>
       <tr><td>check_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td><code>https</code> / <code>cert_verify</code></td></tr>
       <tr><td>http_status · handshake_ms</td><td>INT · INT</td><td>NULL</td><td>HTTP 状态码、握手耗时</td></tr>
@@ -87,6 +86,7 @@
       <tr><td>result</td><td>VARCHAR(16)</td><td><code>idx_health_result_time</code></td><td>PASS / WARN / FAIL</td></tr>
       <tr><td>error_message</td><td>TEXT</td><td>NULL</td><td>失败原因</td></tr>
       <tr><td>check_time</td><td>DATETIME</td><td>NOT NULL</td><td>检测时间</td></tr>
+<tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
@@ -94,28 +94,28 @@
   <table>
     <thead><tr><th>ssl_notification_channel</th><th>类型</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT PK</td><td>—</td></tr>
-      <tr><td>channel_name · channel_type</td><td>VARCHAR(128) · VARCHAR(32)</td><td>名称；类型 EMAIL / WECOM / DINGTALK / TELEGRAM / INAPP</td></tr>
+            <tr><td>channel_name · channel_type</td><td>VARCHAR(128) · VARCHAR(32)</td><td>名称；类型 EMAIL / WECOM / DINGTALK / TELEGRAM / INAPP</td></tr>
       <tr><td>config_ciphertext · config_version</td><td>TEXT · VARCHAR(32)</td><td>SMTP 参数、Webhook 地址、Bot Token 等，整体加密</td></tr>
       <tr><td>recipients_masked</td><td>VARCHAR(255)</td><td>接收人摘要（脱敏），用于列表展示</td></tr>
       <tr><td>min_level</td><td>VARCHAR(16)</td><td>最低通知级别 INFO / WARN / CRITICAL</td></tr>
       <tr><td>enabled</td><td>TINYINT(1)</td><td>是否启用</td></tr>
       <tr><td>last_sent_at · last_result</td><td>DATETIME · VARCHAR(16)</td><td>最近发送情况</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>备注</td></tr>
+<tr><td colspan="3">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
   <table>
     <thead><tr><th>ssl_notification_log</th><th>类型</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td>id</td><td>BIGINT PK</td><td>—</td></tr>
-      <tr><td>channel_id · alert_id</td><td>BIGINT · BIGINT</td><td>各建索引；测试发送时 alert_id 为空</td></tr>
+            <tr><td>channel_id · alert_id</td><td>BIGINT · BIGINT</td><td>各建索引；测试发送时 alert_id 为空</td></tr>
       <tr><td>subject · status · error_message</td><td>VARCHAR(255) · VARCHAR(16) · TEXT</td><td>主题、SUCCESS / FAILED、失败原因</td></tr>
       <tr><td>sent_at</td><td>DATETIME</td><td>发送时间（建索引，按时间清理）</td></tr>
+<tr><td colspan="3">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>
 
   <h2>系统表（复用 Prism）</h2>
-  <p>用户、角色、权限、审计不新建表，直接使用 Prism 框架层的 <code>sys_*</code> 表。CSCM 只做两件事：通过 <code>init_data</code> 写入种子数据（角色、菜单与权限、参数配置、定时计划），以及在权限注册表中补充下表 "CSCM 新增" 列的内容。</p>
+  <p>用户、角色、权限、审计不新建表，直接使用 Prism 框架层的 <code>sys_*</code> 表。CSCM 只做两件事：通过 <code>init_data</code> 写入种子数据（角色、菜单与权限、参数配置、定时计划），以及在权限注册表中补充下表 "CSCM 新增" 列的内容。Prism 的 <code>sys_*</code> 表（含 <code>sys_user_role</code> / <code>sys_role_menu</code> 两张关联表）都继承 <code>BaseModel</code>，同样具备六个基础字段；<code>django_celery_beat_*</code> 是第三方表，结构由插件维护，是唯一不套用本规范的例外。</p>
   <table>
     <thead><tr><th>表</th><th>关键字段</th><th>CSCM 新增</th></tr></thead>
     <tbody>
@@ -151,7 +151,7 @@
     <thead><tr><th>表</th><th>索引</th><th>支撑的查询</th></tr></thead>
     <tbody>
       <tr><td>ssl_certificate</td><td>uk lineage · idx primary_domain · idx server_id · idx serial · idx fingerprint · idx not_after · idx status · idx expiry_level</td><td>列表筛选、按域名 / 序列号搜索、到期扫描、仪表盘分组统计</td></tr>
-      <tr><td>ssl_certificate_domain</td><td>uk domain_id · uk (certificate_id, domain_id)</td><td>申请前"域名是否已被覆盖"检查</td></tr>
+      <tr><td>ssl_certificate_domain</td><td>idx domain_id · idx certificate_id · uk (certificate_id, domain_id)</td><td>申请前"有效证书是否已覆盖该域名"检查</td></tr>
       <tr><td>ssl_domain</td><td>uk domain_name · idx server_id · idx dns_provider_id</td><td>域名唯一、按服务器 / 服务商筛选</td></tr>
       <tr><td>ssl_task</td><td>uk task_no · idx (task_status, create_time) · idx (certificate_id, create_time) · idx (task_type, task_status) · idx celery_task_id</td><td>任务列表分页、证书详情的任务历史、并发任务检查</td></tr>
       <tr><td>ssl_task_log</td><td>uk (task_id, seq)</td><td>按顺序读取日志</td></tr>
@@ -162,6 +162,7 @@
   </table>
 
   <h2>数据保留策略</h2>
+  <p>保留期清理是全库唯一的物理删除场景，只针对下列追加型表和已结束的记录，按时间范围整批删除；业务实体一律逻辑删除（见<a href="database.html">建表规范</a>）。</p>
   <table>
     <thead><tr><th>数据</th><th>保留期</th><th>清理方式</th></tr></thead>
     <tbody>
