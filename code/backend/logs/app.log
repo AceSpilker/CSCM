@@ -546,3 +546,27 @@ AttributeError: 'CrontabSchedule' object has no attribute 'dom'
 2026-11-30 17:39:54,806 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
 2026-11-30 17:39:54,867 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
 2026-11-30 17:40:51,228 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:43:02,063 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/models.py changed, reloading.
+2026-11-30 17:43:02,352 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:43:25,243 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/urls.py changed, reloading.
+2026-11-30 17:43:25,536 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:44:04,623 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:44:07,558 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:44:07,663 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:44:07,686 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:44:07,728 INFO [0acf8bc7f9214266] apps.cscm.task scan_expiry: {'scanned': 0, 'alerts': 0, 'resolved': 0}
+2026-11-30 17:44:07,761 INFO [-] django.server "POST /api/v1/monitor/expiry/scan/ HTTP/1.1" 200 74
+2026-11-30 17:44:07,788 INFO [-] django.server "GET /api/v1/alerts/?tab=OPEN HTTP/1.1" 200 82
+2026-11-30 17:44:07,810 INFO [-] django.server "GET /api/v1/monitor/https/ HTTP/1.1" 200 39
+2026-11-30 17:44:40,154 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:44:40,216 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:45:23,150 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:45:23,204 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:47:04,599 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:47:04,696 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:47:04,749 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
+2026-11-30 17:47:33,922 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:47:33,952 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
+2026-11-30 17:47:47,991 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:48:08,440 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:48:21,463 INFO [-] django.server "GET /api/v1/alerts/?page=1&page_size=20&search=&tab=OPEN HTTP/1.1" 200 82

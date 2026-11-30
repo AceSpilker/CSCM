@@ -239,3 +239,263 @@ def run(cmd, on_line=None, timeout=840):
     from apps.cscm.services.certbot import run as _run
 
     return _run(cmd, on_line=on_line, timeout=timeout)
+
+
+# ============================================================ 阶段 5：监控告警任务
+def _alert(dedupe_type: str, object_type: str, object_id, level: str, title: str, content: str):
+    """按「类型:对象类型:对象ID」去重的告警（docs/database-ops.html：重复出现累加次数）。"""
+    from apps.cscm.models import Alert
+
+    dedupe = f"{dedupe_type}:{object_type}:{object_id}"
+    today = timezone.localdate().strftime("%Y%m%d")
+    now = timezone.now()
+    alert = Alert.all_objects.filter(dedupe_key=dedupe, status__in=("OPEN", "ACKNOWLEDGED")).first()
+    if alert:
+        alert.repeat_count += 1
+        alert.last_seen_at = now
+        alert.level = level
+        alert.title, alert.content = title, content
+        alert.save(update_fields=["repeat_count", "last_seen_at", "level", "title", "content", "update_time"])
+        return alert
+    seq = Alert.all_objects.filter(alert_no__startswith=f"A-{today}-").count() + 1
+    return Alert.objects.create(
+        alert_no=f"A-{today}-{seq:04d}", alert_type=dedupe_type, level=level,
+        title=title, content=content, object_type=object_type, object_id=object_id or 0,
+        dedupe_key=dedupe, status="OPEN", first_seen_at=now, last_seen_at=now)
+
+
+def _resolve_alerts(dedupe_type: str, object_type: str, object_id, keep_types=("CERT_EXPIRED",)):
+    """恢复告警（docs：状态恢复后自动关闭并发送恢复通知）。"""
+    from apps.cscm.models import Alert
+
+    open_ones = Alert.all_objects.filter(
+        dedupe_key__startswith=f"{dedupe_type}:{object_type}:{object_id}",
+        status__in=("OPEN", "ACKNOWLEDGED"))
+    for a in open_ones:
+        if a.alert_type in keep_types and a.alert_type != dedupe_type:
+            continue                      # 已过期的独立告警不因级别改善而误关
+        a.status = "RESOLVED"
+        a.resolved_at = timezone.now()
+        a.save(update_fields=["status", "resolved_at", "update_time"])
+
+
+def _expiry_level(not_after, today) -> str:
+    if not_after is None:
+        return ""
+    days = (not_after.date() - today).days
+    if days < 0:
+        return "EXPIRED"
+    if days <= 7:
+        return "CRITICAL"
+    if days <= 15:
+        return "WARN"
+    if days <= 30:
+        return "REMIND"
+    return "NORMAL"
+
+
+@shared_task(name="cscm.tasks.monitoring.scan_expiry")
+def _scan_expiry():
+    """每日 02:00 到期扫描：重算 expiry_level、产生 / 关闭告警（docs/modules.html）。"""
+    from apps.cscm.models import Certificate
+
+    today = timezone.localdate()
+    changed = {"scanned": 0, "alerts": 0, "resolved": 0}
+    for cert in Certificate.objects.exclude(status="ARCHIVED"):
+        changed["scanned"] += 1
+        level = _expiry_level(cert.not_after, today)
+        if cert.not_after and cert.not_after.date() < today and cert.status in ("ACTIVE", "ERROR"):
+            level = "EXPIRED"
+        if cert.expiry_level != level:
+            cert.expiry_level = level
+            cert.save(update_fields=["expiry_level", "update_time"])
+        if cert.status == "ARCHIVED":
+            continue
+        days = (cert.not_after.date() - today).days if cert.not_after else None
+        if level in ("REMIND", "WARN", "CRITICAL"):
+            label = {"REMIND": "提醒", "WARN": "警告", "CRITICAL": "严重警告"}[level]
+            sev = "WARN" if level in ("REMIND", "WARN") else "CRITICAL"
+            _alert("CERT_EXPIRING", "certificate", cert.id, sev,
+                   f"{cert.primary_domain} 将在 {days} 天后到期",
+                   f"证书到期级别：{label}（剩 {days} 天，{cert.not_after:%Y-%m-%d}）")
+            changed["alerts"] += 1
+        elif level == "EXPIRED":
+            _alert("CERT_EXPIRED", "certificate", cert.id, "CRITICAL",
+                   f"{cert.primary_domain} 证书已过期",
+                   f"已于 {cert.not_after:%Y-%m-%d} 过期，请立即处理")
+            changed["alerts"] += 1
+        else:
+            _resolve_alerts("CERT_EXPIRING", "certificate", cert.id)
+            _resolve_alerts("CERT_EXPIRED", "certificate", cert.id)
+            changed["resolved"] += 1
+    logger.info("scan_expiry: %s", changed)
+    return changed
+
+
+@shared_task(name="cscm.tasks.monitoring.check_https")
+def _check_https():
+    """每 10 分钟 HTTPS 健康检查：TLS 握手 + 指纹比对 → ssl_health_check（docs/modules.html）。"""
+    from apps.cscm.models import Certificate, HealthCheck, Server
+    from apps.cscm.services.deploy import health_check
+
+    changed = {"checked": 0, "failed": 0}
+    for cert in Certificate.objects.filter(status="ACTIVE").exclude(deployed_version=""):
+        server = Server.objects.filter(id=cert.server_id, ssh_status="ONLINE").first()
+        if not server:
+            continue
+        changed["checked"] += 1
+        ok, detail = health_check(server.host, cert.primary_domain, cert.fingerprint_sha256,
+                                  connectivity_only=(cert.health_check_mode == "connectivity_only"))
+        result = "PASS" if ok else "FAIL"
+        HealthCheck.objects.create(
+            certificate_id=cert.id, server_id=server.id, domain_name=cert.primary_domain,
+            check_type="https", result=result, error_message="" if ok else detail,
+            check_time=timezone.now())
+        if ok:
+            _resolve_alerts("HTTPS_FAILED", "certificate", cert.id)
+        else:
+            changed["failed"] += 1
+            _alert("HTTPS_FAILED", "certificate", cert.id, "CRITICAL",
+                   f"{cert.primary_domain} HTTPS 检查失败", detail)
+    logger.info("check_https: %s", changed)
+    return changed
+
+
+@shared_task(name="cscm.tasks.servers.check_all")
+def _check_all_servers():
+    """每 5 分钟全量服务器检测：逐台派发 SERVER_CHECK 任务（docs：批量检测）。"""
+    from apps.cscm.models import Server
+    from apps.cscm.tasks.framework import submit
+
+    dispatched = []
+    for server in Server.objects.exclude(status="DISABLED"):
+        try:
+            t = submit("SERVER_CHECK", f"服务器检测 {server.server_name}", params={"server_id": server.id},
+                       trigger="scheduled", server_id=server.id,
+                       dedupe_keys=(("server_id", server.id),))
+            dispatched.append(t.task_no)
+        except Exception as exc:  # noqa: BLE001 单台去重冲突不影响其他
+            logger.debug("check_all skip %s: %s", server.server_name, exc)
+    return {"dispatched": dispatched}
+
+
+@shared_task(name="cscm.tasks.certificates.verify_all")
+def _verify_all():
+    """每日 02:15 证书有效性检测：解析 lineage，比对指纹与有效期（docs/modules.html）。"""
+    from apps.cscm.services.certbot import lineage_dir
+    from apps.cscm.services.x509 import parse_pem
+    from apps.cscm.models import Certificate
+
+    changed = {"verified": 0, "mismatch": 0}
+    for cert in Certificate.objects.filter(status="ACTIVE"):
+        path = lineage_dir(cert.lineage_name) / "cert.pem"
+        if not path.exists():
+            continue
+        meta = parse_pem(path.read_text())
+        changed["verified"] += 1
+        cert.last_verify_time = timezone.now()
+        if meta["fingerprint"] != cert.fingerprint_sha256:
+            changed["mismatch"] += 1
+            cert.status = "ERROR"
+            cert.error_message = "证书文件指纹与中央库不一致（可能被人为替换）"
+            _alert("CERT_MISMATCH", "certificate", cert.id, "CRITICAL",
+                   f"{cert.primary_domain} 证书文件与库内指纹不一致", str(cert.error_message))
+        cert.save(update_fields=["last_verify_time", "status", "error_message", "update_time"])
+    logger.info("verify_all: %s", changed)
+    return changed
+
+
+@shared_task(name="cscm.tasks.monitoring.check_dns")
+def _check_dns():
+    """每日 02:30 DNS 解析检测：中央服务器解析 A 记录并与登记值比对。"""
+    import socket as _socket
+
+    from apps.cscm.models import Domain
+
+    changed = {"ok": 0, "fail": 0}
+    for d in Domain.objects.exclude(status="DISABLED"):
+        try:
+            infos = _socket.getaddrinfo(d.domain_name, 443, _socket.AF_INET)
+            ips = sorted({i[4][0] for i in infos})
+            ok = not d.record_value or d.record_value in ips
+            d.dns_check_status = "OK" if ok else "WARN"
+            d.record_type, d.record_value = "A", ips[0]
+            changed["ok" if ok else "fail"] += 1
+            if ok:
+                _resolve_alerts("DNS_CHECK", "domain", d.id)
+            else:
+                _alert("DNS_CHECK", "domain", d.id, "WARN",
+                       f"{d.domain_name} 解析值与登记不一致", f"当前解析：{'、'.join(ips)}")
+        except Exception as exc:  # noqa: BLE001
+            d.dns_check_status = "FAIL"
+            changed["fail"] += 1
+            _alert("DNS_CHECK", "domain", d.id, "WARN",
+                   f"{d.domain_name} 解析失败", str(exc)[:200])
+        d.last_dns_check_time = timezone.now()
+        d.save(update_fields=["dns_check_status", "record_type", "record_value",
+                              "last_dns_check_time", "update_time"])
+    logger.info("check_dns: %s", changed)
+    return changed
+
+
+@shared_task(name="cscm.tasks.deployments.compensate")
+def _compensate():
+    """每 30 分钟补偿部署：中央已续期（指纹变化）但服务器未更新且在线 → 创建部署任务。"""
+    from apps.cscm.models import Certificate, Server
+    from apps.cscm.tasks.framework import submit
+
+    created = []
+    for cert in Certificate.objects.filter(status="ACTIVE", auto_deploy=True).exclude(deployed_version=""):
+        if cert.deployed_checksum and cert.fingerprint_sha256 in cert.deployed_checksum:
+            continue                                    # 服务器已是最新
+        server = Server.objects.filter(id=cert.server_id, ssh_status="ONLINE").first()
+        if not server:
+            continue                                    # 离线服务器等恢复后由本任务补偿
+        try:
+            t = submit("CERT_DEPLOY", f"补偿部署 {cert.certificate_name}",
+                       params={"certificateId": cert.id}, trigger="compensate",
+                       server_id=server.id, certificate_id=cert.id,
+                       dedupe_keys=(("certificate_id", cert.id),))
+            created.append(t.task_no)
+        except Exception:  # noqa: BLE001 已有进行中的部署任务 → 跳过
+            pass
+    return {"compensated": created}
+
+
+@shared_task(name="cscm.tasks.reconcile")
+def _reconcile():
+    """每 5 分钟补偿重投：QUEUED 超 3 分钟仍无 Worker 消费的任务重投（共享 Redis allkeys-lru 兜底）。"""
+    from datetime import timedelta
+
+    from apps.cscm.models import SslTask
+
+    threshold = timezone.now() - timedelta(minutes=3)
+    stuck = SslTask.objects.filter(task_status="QUEUED", create_time__lt=threshold)
+    requeued = []
+    for t in stuck[:20]:
+        result = current_app.send_task(f"cscm.tasks.jobs.{t.task_type.lower()}",
+                                       args=[t.id], queue=t.queue)
+        t.celery_task_id = result.id
+        t.save(update_fields=["celery_task_id", "update_time"])
+        requeued.append(t.task_no)
+    if requeued:
+        logger.warning("reconcile requeued: %s", requeued)
+    return {"requeued": requeued}
+
+
+@shared_task(name="cscm.tasks.system.clean_retention")
+def _clean_retention():
+    """每周保留期清理（docs/database-ops.html 数据保留策略；唯一物理删除场景）。"""
+    from datetime import timedelta
+
+    from apps.cscm.models import Alert, HealthCheck, SslTask, TaskLog
+
+    def cut(days):
+        return timezone.now() - timedelta(days=days)
+
+    c1 = TaskLog.objects.filter(create_time__lt=cut(90)).delete()[0]
+    c2 = HealthCheck.objects.filter(create_time__lt=cut(30)).delete()[0]
+    c3 = Alert.objects.filter(status="RESOLVED", create_time__lt=cut(180)).delete()[0]
+    c4 = SslTask.objects.filter(task_status__in=("SUCCESS", "SKIPPED"),
+                                create_time__lt=cut(180)).delete()[0]
+    return {"task_logs": c1, "health_checks": c2, "resolved_alerts": c3, "finished_tasks": c4}

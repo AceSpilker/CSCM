@@ -274,6 +274,7 @@ class Alert(BaseModel):
     repeat_count = models.IntegerField(default=1, verbose_name="重复次数")
     first_seen_at = models.DateTimeField(verbose_name="首次发生")
     last_seen_at = models.DateTimeField(verbose_name="最近发生")
+    silenced_until = models.DateTimeField(null=True, blank=True, verbose_name="静默至（静默期内不重复通知）")
     acked_by = models.CharField(max_length=64, blank=True, default="", verbose_name="确认人")
     acked_at = models.DateTimeField(null=True, blank=True, verbose_name="确认时间")
     resolved_at = models.DateTimeField(null=True, blank=True, verbose_name="恢复时间")

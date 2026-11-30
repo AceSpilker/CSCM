@@ -1,67 +1,20 @@
-2026-11-30 17:37:32,662 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
-2026-11-30 17:37:35,788 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
-2026-11-30 17:37:35,851 INFO [-] django.server "GET /api/v1/renewal/ HTTP/1.1" 200 1042
-2026-11-30 17:37:35,879 ERROR [45b42c08f75f4309] django.request unhandled API exception
-Traceback (most recent call last):
-  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
-    response = handler(request, *args, **kwargs)
-               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 84, in list
-    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
-                                     ^^^^^^
-AttributeError: 'CrontabSchedule' object has no attribute 'dom'
-2026-11-30 17:37:35,881 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
-2026-11-30 17:37:35,881 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
-2026-11-30 17:37:53,577 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
-Performing system checks...
-
-System check identified no issues (0 silenced).
-November 30, 2026 - 17:37:32
-Django version 5.1.15, using settings 'config.settings.dev'
-Starting development server at http://127.0.0.1:8010/
-Quit the server with CONTROL-C.
-
-2026-11-30 17:37:54,026 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
-2026-11-30 17:37:55,169 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
-2026-11-30 17:37:55,194 ERROR [5db536127c644dc6] django.request unhandled API exception
-Traceback (most recent call last):
-  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
-    response = handler(request, *args, **kwargs)
-               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 86, in list
-    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
-                                     ^^^^^^
-AttributeError: 'CrontabSchedule' object has no attribute 'dom'
-2026-11-30 17:37:55,196 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
-2026-11-30 17:37:55,196 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
-2026-11-30 17:38:12,839 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
-Performing system checks...
-
-System check identified no issues (0 silenced).
-November 30, 2026 - 17:37:54
-Django version 5.1.15, using settings 'config.settings.dev'
-Starting development server at http://127.0.0.1:8010/
-Quit the server with CONTROL-C.
-
-2026-11-30 17:38:13,287 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
-2026-11-30 17:38:15,238 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
-2026-11-30 17:38:15,271 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2159
-2026-11-30 17:38:15,579 INFO [-] django.server "POST /api/v1/schedules/1/toggle/ HTTP/1.1" 200 61
-2026-11-30 17:38:15,771 INFO [-] django.server "POST /api/v1/schedules/1/toggle/ HTTP/1.1" 200 60
-2026-11-30 17:38:41,490 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
-Performing system checks...
-
-System check identified no issues (0 silenced).
-November 30, 2026 - 17:38:13
-Django version 5.1.15, using settings 'config.settings.dev'
-Starting development server at http://127.0.0.1:8010/
-Quit the server with CONTROL-C.
-
-2026-11-30 17:38:41,905 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
-2026-11-30 17:38:43,775 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
-2026-11-30 17:38:43,820 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
-2026-11-30 17:39:39,441 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
-2026-11-30 17:39:39,494 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
-2026-11-30 17:39:54,806 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
-2026-11-30 17:39:54,867 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
-2026-11-30 17:40:51,228 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:44:04,623 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:44:07,558 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:44:07,663 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:44:07,686 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:44:07,728 INFO [0acf8bc7f9214266] apps.cscm.task scan_expiry: {'scanned': 0, 'alerts': 0, 'resolved': 0}
+2026-11-30 17:44:07,761 INFO [-] django.server "POST /api/v1/monitor/expiry/scan/ HTTP/1.1" 200 74
+2026-11-30 17:44:07,788 INFO [-] django.server "GET /api/v1/alerts/?tab=OPEN HTTP/1.1" 200 82
+2026-11-30 17:44:07,810 INFO [-] django.server "GET /api/v1/monitor/https/ HTTP/1.1" 200 39
+2026-11-30 17:44:40,154 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:44:40,216 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:45:23,150 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:45:23,204 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:47:04,599 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:47:04,696 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:47:04,749 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
+2026-11-30 17:47:33,922 INFO [-] django.server "GET /api/v1/dashboard/ HTTP/1.1" 200 1262
+2026-11-30 17:47:33,952 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
+2026-11-30 17:47:47,991 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:48:08,440 INFO [-] django.server "GET /api/v1/monitor/expiry/ HTTP/1.1" 200 643
+2026-11-30 17:48:21,463 INFO [-] django.server "GET /api/v1/alerts/?page=1&page_size=20&search=&tab=OPEN HTTP/1.1" 200 82

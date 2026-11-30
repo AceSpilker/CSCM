@@ -4,33 +4,27 @@ import { useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import CardShell from '@/components/CardShell.vue'
 import { fmtTime } from '@/api/request'
-import { domainApi, providerApi, serverApi } from '@/api/resource'
-import http from '@/api/request'
+import { monitorApi } from '@/api/monitor'
+import { serverApi } from '@/api/resource'
+import { taskStatusPill, taskStatusText } from '@/api/task'
 
 const router = useRouter()
-const servers = ref<any[]>([])
-const domains = ref(0)
-const providers = ref(0)
+const stat = ref<any>(null)
 const recentTasks = ref<any[]>([])
+const servers = ref<any[]>([])
 
-const online = computed(() => servers.value.filter((s) => s.sshStatus === 'ONLINE').length)
-const abnormal = computed(() => servers.value.filter((s) => s.status !== 'ENABLED' || s.sshStatus === 'OFFLINE').length)
+const abnormal = computed(() => (stat.value?.openAlerts || 0) + (stat.value?.failedTasks || 0))
 
 const statusPill = (v: string) => (v === 'ONLINE' ? 'pill-green' : v === 'OFFLINE' ? 'pill-red' : 'pill-gray')
 const taskPill = (s: string) =>
   s === 'SUCCESS' ? 'pill-green' : s === 'FAILED' ? 'pill-red' : s === 'RUNNING' ? 'pill-blue' : s === 'RETRYING' ? 'pill-amber' : 'pill-gray'
 
 async function load() {
-  const [s, d, p, t] = await Promise.all([
-    serverApi.list({ page_size: 100 }),
-    domainApi.list({ page_size: 1 }),
-    providerApi.list({ page_size: 1 }),
-    http.get('/api/v1/tasks/', { params: { page_size: 6 } }),
-  ])
-  servers.value = (s as any).list
-  domains.value = (d as any).total
-  providers.value = (p as any).total
-  recentTasks.value = (t as any).list
+  const data: any = await monitorApi.dashboard()
+  stat.value = data
+  recentTasks.value = data.recentTasks || []
+  const sv: any = await serverApi.list({ page_size: 100 })
+  servers.value = sv.list
 }
 
 onMounted(load)
@@ -38,6 +32,7 @@ onMounted(load)
 
 <template>
   <PageShell title="" desc="">
+    <div class="fill-grid lay-dash">
     <!-- Hero：系统概览（原型 .hero） -->
     <div class="hero">
       <div class="hero-main">
@@ -50,17 +45,17 @@ onMounted(load)
       </div>
       <div class="hero-metrics">
         <div class="hm" @click="router.push('/resource/servers')">
-          <b>{{ online }}<span style="font-size: 14px; opacity: 0.75">/{{ servers.length }}</span></b>
+          <b>{{ stat?.servers.online }}<span style="font-size: 14px; opacity: 0.75">/{{ stat?.servers.total }}</span></b>
           <span>服务器在线</span>
         </div>
         <div class="hm" @click="router.push('/resource/domains')">
-          <b>{{ domains }}</b><span>域名纳管</span>
+          <b>{{ stat?.domains }}</b><span>域名纳管</span>
         </div>
         <div class="hm" @click="router.push('/resource/dns-providers')">
-          <b>{{ providers }}</b><span>DNS 服务商</span>
+          <b>{{ stat?.providers }}</b><span>DNS 服务商</span>
         </div>
         <div class="hm" @click="router.push('/monitor/expiry')">
-          <b>0</b><span>30 天内到期</span>
+          <b>{{ stat?.certs.expiring30 }}</b><span>30 天内到期</span>
         </div>
       </div>
       <div class="hero-right">
@@ -78,31 +73,31 @@ onMounted(load)
       <div class="stat" @click="router.push('/resource/servers')">
         <span class="stat-ico" style="background: linear-gradient(135deg, #3d63f5, #7b61ff)"><el-icon :size="20"><Cpu /></el-icon></span>
         <span class="stat-label">服务器总数</span>
-        <div class="stat-val">{{ servers.length }}<small>台</small></div>
-        <div class="stat-foot">在线 <b style="color: var(--green-text)">{{ online }}</b> · 离线 <b style="color: var(--red-text)">{{ servers.length - online }}</b></div>
+        <div class="stat-val">{{ stat?.servers.total }}<small>台</small></div>
+        <div class="stat-foot">在线 <b style="color: var(--green-text)">{{ stat?.servers.online }}</b> · 离线 <b style="color: var(--red-text)">{{ stat ? stat.servers.total - stat.servers.online : 0 }}</b></div>
       </div>
       <div class="stat" @click="router.push('/resource/domains')">
         <span class="stat-ico" style="background: linear-gradient(135deg, #0ea5e9, #14b8a6)"><el-icon :size="20"><Link /></el-icon></span>
         <span class="stat-label">域名总数</span>
-        <div class="stat-val">{{ domains }}<small>个</small></div>
-        <div class="stat-foot">{{ providers }} 家 DNS 服务商</div>
+        <div class="stat-val">{{ stat?.domains }}<small>个</small></div>
+        <div class="stat-foot">{{ stat?.providers }} 家 DNS 服务商</div>
       </div>
       <div class="stat" @click="router.push('/cert/certificates')">
         <span class="stat-ico" style="background: linear-gradient(135deg, #12b76a, #14b8a6)"><el-icon :size="20"><Postcard /></el-icon></span>
         <span class="stat-label">证书总数</span>
-        <div class="stat-val">0<small>张</small></div>
-        <div class="stat-foot">阶段 2 上线申请后统计</div>
+        <div class="stat-val">{{ stat?.certs.total }}<small>张</small></div>
+        <div class="stat-foot">正常 {{ stat?.certs.levels.NORMAL || 0 }} · 自动续期 {{ stat?.certs.autoRenew }}</div>
       </div>
       <div class="stat" @click="router.push('/monitor/expiry')">
         <span class="stat-ico" style="background: linear-gradient(135deg, #f5a524, #f97316)"><el-icon :size="20"><AlarmClock /></el-icon></span>
         <span class="stat-label">30 天内到期</span>
-        <div class="stat-val">0<small>张</small></div>
-        <div class="stat-foot">每日 02:00 扫描</div>
+        <div class="stat-val">{{ stat?.certs.expiring30 }}<small>张</small></div>
+        <div class="stat-foot">每日 02:00 扫描 · 阈值 30/15/7/1 天</div>
       </div>
       <div class="stat" @click="router.push('/monitor/alerts')">
         <span class="stat-ico" style="background: linear-gradient(135deg, #ef4444, #e11d48)"><el-icon :size="20"><Warning /></el-icon></span>
         <span class="stat-label">未处理告警</span>
-        <div class="stat-val">{{ abnormal }}<small>项</small></div>
+        <div class="stat-val">{{ stat?.openAlerts }}<small>项</small></div>
         <div class="stat-foot">按「类型 + 对象」自动去重</div>
       </div>
     </div>
@@ -136,7 +131,7 @@ onMounted(load)
               <div class="li-title mono" style="font-size: 12.5px">{{ t.taskNo }}</div>
               <div class="li-desc">{{ t.taskName }}</div>
             </div>
-            <span class="pill" :class="taskPill(t.taskStatus)"><span class="dot" />{{ t.taskStatus }}</span>
+            <span class="pill" :class="taskStatusPill[t.taskStatus]"><span class="dot" />{{ taskStatusText[t.taskStatus] }}</span>
             <span class="li-meta">{{ fmtTime(t.createTime).slice(5) }}</span>
           </div>
           <div v-if="!recentTasks.length" class="tbl-empty" style="padding: 30px 0">暂无任务记录</div>
@@ -172,10 +167,12 @@ onMounted(load)
         </div>
       </CardShell>
     </div>
+    </div>
   </PageShell>
 </template>
 
 <style scoped>
+.fill-grid { display: grid; min-height: 0; grid-template-rows: auto auto minmax(0, 1fr); }
 .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .quick-item {
   display: flex; align-items: center; gap: 9px; padding: 11px 13px;
