@@ -1,0 +1,47 @@
+2026-11-30 16:38:04,778 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 16:38:08,242 INFO [-] django.server "GET /readyz HTTP/1.1" 200 58
+2026-11-30 16:38:08,255 INFO [-] django.server "GET /api/v1/auth/captcha/ HTTP/1.1" 200 1272
+2026-11-30 16:38:22,095 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 16:38:22,134 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 16:38:22,215 WARNING [-] django.request Unprocessable Entity: /api/v1/auth/login/
+2026-11-30 16:38:22,217 WARNING [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 422 93
+2026-11-30 16:38:22,298 INFO [-] django.server "POST /api/v1/auth/refresh/ HTTP/1.1" 200 530
+2026-11-30 16:38:22,338 ERROR [d550135a6b9247ab] django.request Internal Server Error: /api/v1/system/users/
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/exception.py", line 55, in inner
+    response = get_response(request)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/base.py", line 197, in _get_response
+    response = wrapped_callback(request, *callback_args, **callback_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/views/decorators/csrf.py", line 65, in _view_wrapper
+    return view_func(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/viewsets.py", line 125, in view
+    return self.dispatch(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 515, in dispatch
+    response = self.handle_exception(exc)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 472, in handle_exception
+    response = exception_handler(exc, context)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/exceptions.py", line 70, in exception_handler
+    raise exc
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/system/views.py", line 173, in list
+    return Response(ok({"list": [user_payload(u) for u in page.object_list],
+                                                          ^^^^^^^^^^^^^^^^
+AttributeError: 'list' object has no attribute 'object_list'
+2026-11-30 16:38:22,340 ERROR [-] django.server "GET /api/v1/system/users/ HTTP/1.1" 500 98889
+2026-11-30 16:38:56,243 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/system/views.py changed, reloading.
+2026-11-30 16:38:56,699 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 16:39:20,419 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/system/views.py changed, reloading.
+2026-11-30 16:39:20,857 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 16:39:21,232 INFO [-] django.server "GET /api/v1/auth/captcha/ HTTP/1.1" 200 1276
+2026-11-30 16:39:21,239 WARNING [-] django.request Unauthorized: /api/v1/system/users/
+2026-11-30 16:39:21,240 WARNING [-] django.server "GET /api/v1/system/users/ HTTP/1.1" 401 79
+2026-11-30 16:39:21,720 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 16:39:21,757 INFO [-] django.server "GET /api/v1/system/users/ HTTP/1.1" 200 308

@@ -1,0 +1,8 @@
+# 开发环境：base + MySQL 纯 Python 驱动与工具链
+-r base.txt
+pymysql>=1.1
+python-dotenv
+pytest>=8.0
+pytest-django>=4.8
+ruff==0.17.3
+# 生产改用 mysqlclient（deploy 阶段切换）

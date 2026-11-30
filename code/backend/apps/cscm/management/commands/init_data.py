@@ -1,0 +1,288 @@
+"""种子数据（docs/modules.html 菜单与权限 · database-ops.html 参数 · backend.html 任务清单）。
+
+幂等。内容：
+- 内置角色五个：super_admin / sys_admin / cert_admin / ops / viewer；
+- 菜单：仪表盘 + 资源 / 证书 / 自动化 / 监控 / 日志 / 系统 六目录 + 通知配置（/notify/channel），
+  按钮节点即权限点注册表（权限管理页按模块分组展示，docs/modules.html）；
+- sys_config：框架基础参数 + CSCM 业务参数；
+- Beat 计划：CSCM 九条内置计划（backend.html 任务清单）；
+- 种子账号 admin（初始密码 = sys.user.initPassword，首次登录后修改）。
+"""
+import random
+
+from django.core.management.base import BaseCommand
+from django_celery_beat.models import CrontabSchedule, PeriodicTask
+
+from apps.cscm.models import SslTask
+from apps.system.models import Config, Menu, Role, User, UserRole
+
+# 图标用 Element Plus 图标名（前端动态菜单直接渲染 EP 图标组件）
+ICON = {
+    "dashboard": "Odometer", "resource": "Monitor", "server": "Cpu", "domain": "Link",
+    "provider": "Connection", "cert": "Postcard", "cert-list": "Tickets", "apply": "EditPen",
+    "deploy": "Promotion", "ops": "Operation", "task": "List", "renew": "RefreshRight",
+    "schedule": "Timer", "monitor": "DataLine", "expiry": "AlarmClock", "server-mon": "Odometer",
+    "https": "CircleCheck", "alert": "Bell", "log": "Document", "op-log": "Memo",
+    "login-log": "Key", "task-log": "Tickets", "deploy-log": "DocumentChecked",
+    "system": "Setting", "user": "User", "role": "Avatar", "menu": "Grid", "config": "Tools",
+    "notify": "ChatDotRound",
+}
+
+
+class Command(BaseCommand):
+    help = "初始化 CSCM 种子数据（幂等）"
+
+    def handle(self, *args, **options):
+        roles = {}
+        for code, name, desc in [
+            ("super_admin", "超级管理员", "全部权限，不可编辑"),
+            ("sys_admin", "系统管理员", "系统管理、用户与日志"),
+            ("cert_admin", "证书管理员", "证书申请 / 续期 / 归档与监控"),
+            ("ops", "运维人员", "服务器资源、部署执行与任务重试"),
+            ("viewer", "普通查看用户", "各模块只读"),
+        ]:
+            roles[code], _ = Role.objects.get_or_create(code=code, defaults={"name": name, "status": True, "remark": desc})
+
+        # ---------------------------------------------------------------- 菜单
+        def menu(parent, name, title, mtype="menu", icon="", path="", component="",
+                 permission="", visible=True, order=1):
+            obj, created = Menu.all_objects.get_or_create(
+                name=name, defaults=dict(title=title, menu_type=mtype, icon=ICON.get(icon, icon),
+                                         path=path, component=component, permission=permission,
+                                         visible=visible, order_num=order, parent=parent))
+            if not created and obj.title != title:
+                obj.title = title
+                obj.save(update_fields=["title"])
+            return obj
+
+        def page(parent, name, title, icon, path, component, permission="", visible=True, order=1):
+            return menu(parent, name, title, "menu", icon, path, component, permission, visible, order)
+
+        def button(parent, name, title, permission, order=1):
+            return menu(parent, name, title, "button", "", "", "", permission, True, order)
+
+        # 顶级：仪表盘（首页，登录即可用 → 授予全部角色）
+        m_dash = page(None, "Dashboard", "仪表盘", "dashboard", "/dashboard", "dashboard/index",
+                      permission="dashboard:overview:view", order=1)
+        page(None, "UserCenter", "个人中心", "user", "/user-center", "system/user-center/index",
+             visible=False, order=99)
+
+        # 资源管理
+        m_res = menu(None, "Resource", "资源管理", "dir", "resource", "/resource", order=10)
+        m_server = page(m_res, "Server", "服务器管理", "server", "servers", "resource/servers/index",
+                        "resource:server:view", order=1)
+        for nm, act in [("新增", "create"), ("修改", "update"), ("删除", "delete"),
+                        ("测试连接", "test"), ("检测", "check")]:
+            button(m_server, f"Server{act.capitalize()}", nm, f"resource:server:{act}")
+        page(m_res, "ServerDetail", "服务器详情", "server", "servers/:id",
+             "resource/servers/detail/index", "resource:server:view", visible=False, order=2)
+        m_domain = page(m_res, "Domain", "域名管理", "domain", "domains", "resource/domains/index",
+                        "resource:domain:view", order=3)
+        for nm, act in [("新增", "create"), ("修改", "update"), ("删除", "delete"), ("检测解析", "check")]:
+            button(m_domain, f"Domain{act.capitalize()}", nm, f"resource:domain:{act}")
+        m_prov = page(m_res, "DnsProvider", "DNS 服务商", "provider", "dns-providers",
+                      "resource/dns-providers/index", "resource:dnsProvider:view", order=4)
+        for nm, act in [("新增", "create"), ("修改", "update"), ("删除", "delete"),
+                        ("测试凭证", "test"), ("轮换凭证", "rotate")]:
+            button(m_prov, f"DnsProvider{act.capitalize()}", nm, f"resource:dnsProvider:{act}")
+
+        # 证书管理
+        m_cert = menu(None, "Cert", "证书管理", "dir", "cert", "/cert", order=20)
+        m_certs = page(m_cert, "Certificate", "证书列表", "cert-list", "certificates",
+                       "cert/certificates/index", "cert:certificate:view", order=1)
+        for nm, act in [("修改", "update"), ("部署", "deploy"), ("续期", "renew"),
+                        ("检测", "check"), ("归档", "archive")]:
+            button(m_certs, f"Certificate{act.capitalize()}", nm, f"cert:certificate:{act}")
+        page(m_cert, "CertificateApply", "证书申请", "apply", "certificates/apply", "cert/certificates/apply/index",
+             "cert:certificate:issue", order=2)
+        page(m_cert, "CertificateDetail", "证书详情", "cert-list", "certificates/:id",
+             "cert/certificates/detail/index", "cert:certificate:view", visible=False, order=3)
+        m_dep = page(m_cert, "Deployment", "部署记录", "deploy", "deployments",
+                     "cert/deployments/index", "cert:deployment:view", order=4)
+        button(m_dep, "DeploymentRollback", "回滚", "cert:deployment:rollback")
+        button(m_dep, "DeploymentLog", "查看日志", "cert:deployment:view", order=2)
+
+        # 自动化管理
+        m_ops = menu(None, "Ops", "自动化管理", "dir", "ops", "/ops", order=30)
+        m_task = page(m_ops, "Task", "任务管理", "task", "tasks", "ops/tasks/index",
+                      "ops:task:view", order=1)
+        button(m_task, "TaskRetry", "重试", "ops:task:retry")
+        button(m_task, "TaskCancel", "取消", "ops:task:cancel", order=2)
+        page(m_ops, "TaskDetail", "任务详情", "task", "tasks/:id", "ops/tasks/detail/index",
+             "ops:task:view", visible=False, order=2)
+        page(m_ops, "OpsFailedTask", "失败任务", "task", "tasks/failed", "ops/tasks/index",
+             "ops:task:view", visible=False, order=3)
+        page(m_ops, "Renewal", "自动续期配置", "renew", "renewal", "ops/renewal/index",
+             "monitor:task:manage", order=4)
+        page(m_ops, "Schedule", "定时任务", "schedule", "schedules", "ops/schedules/index",
+             "monitor:task:manage", order=5)
+
+        # 监控告警
+        m_mon = menu(None, "CscmMonitor", "监控告警", "dir", "monitor", "/monitor", order=40)
+        page(m_mon, "MonitorExpiry", "证书到期监控", "expiry", "expiry", "monitor/expiry/index",
+             "monitor:alert:view", order=1)
+        page(m_mon, "MonitorServers", "服务器状态监控", "server-mon", "servers",
+             "monitor/servers/index", "resource:server:view", order=2)
+        page(m_mon, "MonitorHttps", "HTTPS 健康检查", "https", "https", "monitor/https/index",
+             "monitor:alert:view", order=3)
+        m_alert = page(m_mon, "MonitorAlert", "告警记录", "alert", "alerts", "monitor/alerts/index",
+                       "monitor:alert:view", order=4)
+        button(m_alert, "MonitorAlertAck", "确认 / 关闭", "monitor:alert:ack")
+        button(m_alert, "MonitorAlertSilence", "静默", "monitor:alert:silence", order=2)
+
+        # 日志管理
+        m_log = menu(None, "CscmLog", "日志管理", "dir", "log", "/log", order=50)
+        page(m_log, "OperationLog", "系统操作日志", "op-log", "operations", "log/operations/index",
+             "log:operation:view", order=1)
+        page(m_log, "LoginLog", "登录日志", "login-log", "login", "log/login/index",
+             "log:operation:view", order=2)
+        page(m_log, "TaskLog", "任务执行日志", "task-log", "tasks", "log/tasks/index",
+             "log:task:view", order=3)
+        page(m_log, "DeploymentLog", "部署日志", "deploy-log", "deployments", "log/deployments/index",
+             "log:deployment:view", order=4)
+
+        # 系统管理
+        m_sys = menu(None, "System", "系统管理", "dir", "system", "/system", order=60)
+        for res, title, icon, path, order, acts in [
+            ("User", "用户管理", "user", "user", 10, ["create", "update", "delete", "resetPwd"]),
+            ("Role", "角色管理", "role", "role", 20, ["create", "update", "delete"]),
+            ("Menu", "权限管理", "menu", "menu", 30, ["create", "update", "delete"]),
+            ("Config", "系统配置", "config", "config", 40, ["update"]),
+        ]:
+            p = page(m_sys, f"System{res}", title, icon, path, f"system/{res.lower()}/index",
+                     f"system:{res.lower()}:list", order=order)
+            for idx, act in enumerate(acts):
+                button(p, f"System{res}{act}", {"create": "新增", "update": "修改", "delete": "删除",
+                                                "resetPwd": "重置密码"}[act], f"system:{res.lower()}:{act}", order=idx + 1)
+
+        # 通知配置（/notify/channel，docs/modules.html 路由表）
+        m_notify = page(None, "NotifyChannel", "通知配置", "notify", "/notify/channel",
+                        "notify/channel/index", "notify:channel:manage", order=70)
+        button(m_notify, "NotifyChannelTest", "测试发送", "notify:channel:test")
+
+        # --------------------------------------------------------------- 授权
+        all_menus = list(Menu.all_objects.all())
+        for m in all_menus:
+            m.roles.add(roles["super_admin"])
+
+        PAGES = ["Dashboard", "UserCenter", "Server", "ServerDetail", "Domain", "DnsProvider",
+                 "Certificate", "CertificateApply", "CertificateDetail", "Deployment",
+                 "Task", "TaskDetail", "OpsFailedTask", "Renewal", "Schedule",
+                 "MonitorExpiry", "MonitorServers", "MonitorHttps", "MonitorAlert",
+                 "OperationLog", "LoginLog", "TaskLog", "DeploymentLog",
+                 "SystemUser", "SystemRole", "SystemMenu", "SystemConfig", "NotifyChannel"]
+        DIRS = ["Resource", "Cert", "Ops", "CscmMonitor", "CscmLog", "System"]
+        for code in ("sys_admin", "cert_admin", "ops", "viewer"):
+            for name in PAGES + DIRS:
+                m = Menu.all_objects.filter(name=name).first()
+                if m:
+                    m.roles.add(roles[code])
+        # 按钮级授权（角色矩阵，docs/modules.html 权限管理）
+        def grant(code, *names):
+            for name in names:
+                m = Menu.all_objects.filter(name=name).first()
+                if m:
+                    m.roles.add(roles[code])
+
+        for act in ("Create", "Update", "Delete", "Test", "Check"):
+            grant("ops", f"Server{act}", f"Domain{act}")
+        grant("ops", "DeploymentRollback", "DeploymentLog", "TaskRetry", "TaskCancel")
+        for act in ("Create", "Update", "Delete", "Test", "Rotate"):
+            grant("sys_admin", f"DnsProvider{act}")
+        grant("sys_admin", "NotifyChannelTest")
+        for res in ("User", "Role", "Menu", "Config"):
+            for act in ("Create", "Update", "Delete", "ResetPwd"):
+                grant("sys_admin", f"System{res}{act}")
+        for code in ("sys_admin", "cert_admin", "ops"):
+            grant(code, "MonitorAlertAck", "MonitorAlertSilence")
+        for act in ("Update", "Deploy", "Renew", "Check", "Archive"):
+            grant("cert_admin", f"Certificate{act}")
+        grant("cert_admin", "TaskRetry", "TaskCancel")
+
+        # ------------------------------------------------------------ 管理员
+        init_pwd = "Basic@2026"
+        if not User.all_objects.filter(username="admin").exists():
+            User.objects.create_superuser(username="admin", nickname="超级管理员",
+                                          password=init_pwd, email="admin@cscm.local")
+        admin_user = User.all_objects.get(username="admin")
+        UserRole.objects.get_or_create(user=admin_user, role=roles["super_admin"])
+
+        # ------------------------------------------------------------- 参数
+        for key, name, value in [
+            ("sys.user.initPassword", "用户初始密码", "Basic@2026"),
+            ("sys.login.captchaEnabled", "登录验证码开关", "true"),
+            ("sys.login.failLimit", "连续失败锁定次数", "5"),
+            ("password.min_length", "密码最小长度", "8"),
+            ("cert.acme.environment", "默认 ACME 环境（staging / production）", "staging"),
+            ("cert.acme.email", "ACME 账户邮箱", ""),
+            ("cert.acme.key_type", "证书私钥类型", "ecdsa"),
+            ("cert.acme.propagation_seconds", "DNS 传播等待（秒）", "60"),
+            ("cert.renew.enabled", "全局自动续期", "true"),
+            ("cert.renew.max_retry", "续期最大自动重试", "3"),
+            ("cert.renew.backoff_minutes", "重试退避（分钟，逗号分隔）", "5,15,60"),
+            ("cert.renew.fail_alert_threshold", "连续失败告警阈值", "3"),
+            ("cert.deploy.max_concurrent", "并发部署任务上限", "3"),
+            ("cert.deploy.per_server", "单服务器并发部署上限", "1"),
+            ("cert.deploy.health_retries", "健康检查重试次数", "5"),
+            ("cert.deploy.health_interval", "健康检查间隔（秒）", "3"),
+            ("cert.deploy.auto_rollback", "检查失败自动回滚", "true"),
+            ("cert.deploy.hook_path", "Deploy Hook 脚本路径", "/opt/cscm/hooks/deploy-hook.sh"),
+            ("cert.expiry.levels", "到期预警阈值（天）", "30,15,7,1"),
+            ("ssh.connect_timeout", "SSH 连接超时（秒）", "10"),
+            ("ssh.command_timeout", "SSH 命令超时（秒）", "60"),
+            ("ssh.host_key_policy", "Host Key 策略（界面不提供改宽选项）", "strict"),
+            ("alert.silence.critical_minutes", "严重告警静默（分钟）", "60"),
+            ("alert.silence.warn_minutes", "警告告警静默（分钟）", "240"),
+            ("security.allow_cidrs", "允许连接的服务器地址白名单（空 = 已登记即可）", ""),
+            ("security.mask_secret_chars", "凭证回显末几位", "4"),
+            ("storage.certbot_config_dir", "Certbot 配置目录", "/var/lib/cscm/letsencrypt"),
+            ("storage.certbot_work_dir", "Certbot 工作目录", "/var/lib/cscm/letsencrypt-work"),
+            ("storage.certbot_logs_dir", "Certbot 日志目录", "/var/log/cscm/letsencrypt"),
+            ("storage.keep_releases", "服务器保留证书版本数", "5"),
+            ("retention.task_log_days", "任务日志保留（天）", "90"),
+            ("retention.health_check_days", "健康检查记录保留（天）", "30"),
+            ("retention.alert_days", "已恢复告警保留（天）", "180"),
+        ]:
+            Config.objects.get_or_create(key=key, defaults={"name": name, "value": value, "is_builtin": True})
+
+        # ------------------------------------------------------- Beat 内置计划
+        def schedule(name, task, cron, desc):
+            minute, hour, dom, mon, dow = cron.split()
+            cr, _ = CrontabSchedule.objects.get_or_create(
+                minute=minute, hour=hour, day_of_week=dow, day_of_month=dom,
+                month_of_year=mon, timezone="Asia/Shanghai")
+            PeriodicTask.objects.update_or_create(
+                name=name, defaults={"task": task, "crontab": cr, "enabled": True, "description": desc})
+
+        schedule("certbot 续期检查", "cscm.tasks.certbot.renew_all", "17 3,15 * * *",
+                 "每日 03:17 / 15:17 整轮 certbot renew + Deploy Hook（分钟随机避免整点拥堵）")
+        schedule("证书到期扫描", "cscm.tasks.monitoring.scan_expiry", "0 2 * * *",
+                 "每日 02:00 重算 expiry_level，产生 / 关闭告警")
+        schedule("服务器连接检测", "cscm.tasks.servers.check_all", "*/5 * * * *",
+                 "每 5 分钟检测 SSH / Nginx / 磁盘 / 目录权限")
+        schedule("HTTPS 健康检查", "cscm.tasks.monitoring.check_https", "*/10 * * * *",
+                 "每 10 分钟对已部署证书做 TLS 握手与指纹比对")
+        schedule("证书有效性检测", "cscm.tasks.certificates.verify_all", "15 2 * * *",
+                 "每日 02:15 全量解析证书链与指纹")
+        schedule("DNS 解析检测", "cscm.tasks.monitoring.check_dns", "30 2 * * *",
+                 "每日 02:30 全量域名解析与 DNS 凭证检测")
+        schedule("离线补偿部署", "cscm.tasks.deployments.compensate", "*/30 * * * *",
+                 "每 30 分钟为「中央已续期、服务器未更新且在线」的证书创建部署任务")
+        schedule("保留期清理", "cscm.tasks.system.clean_retention", "0 4 * * 0",
+                 "每周日 04:00 按保留期清理任务日志 / 健康检查 / 已恢复告警")
+        schedule("任务补偿重投", "cscm.tasks.reconcile", "*/5 * * * *",
+                 "每 5 分钟重投 QUEUED 超 3 分钟且无 Worker 心跳的任务（共享 Redis allkeys-lru 兜底）")
+
+        self.stdout.write(self.style.SUCCESS(
+            f"种子完成：菜单 {Menu.all_objects.count()} 条 / 角色 {Role.objects.count()} 个 / "
+            f"参数 {Config.objects.count()} 条 / Beat {PeriodicTask.objects.count()} 条 / "
+            f"队列 heavy·io·default 已就绪（任务编号样例 {self._next_task_no()}）"
+        ))
+
+    @staticmethod
+    def _next_task_no():
+        from django.utils import timezone
+
+        today = timezone.localdate().strftime("%Y%m%d")
+        seq = SslTask.all_objects.filter(task_no__startswith=f"T-{today}-").count()
+        return f"T-{today}-{seq + 1:04d}"
