@@ -168,3 +168,74 @@ def _nginx_check(task_id: int):
     except Exception as exc:  # noqa: BLE001
         logger.exception("nginx_check failed")
         _finish(task, False, error=str(exc), error_code="SYS.INTERNAL")
+
+
+@shared_task(name="cscm.tasks.jobs.cert_renew")
+def _cert_renew(task_id: int):
+    """手动 / 自动续期（docs/workflows.html）：certbot renew --cert-name <lineage>。
+
+    未进入续期窗口时 Certbot 不签发 → SKIPPED；--force-renewal 需显式确认（前端确认后
+    记录在任务 params）。续期成功后按证书的 autoDeploy 自动创建部署任务（Deploy Hook 的
+    平台侧实现，等效 hook 触发）。
+    """
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.services.certbot import certbot_bin, config_dirs, lineage_dir
+        from apps.cscm.services.x509 import parse_pem
+        from apps.cscm.models import Certificate
+
+        cert = Certificate.objects.filter(id=(task.params or {}).get("certificateId")).first()
+        if not cert:
+            _finish(task, False, error="证书不存在或已删除", error_code="SYS.NOT_FOUND")
+            return
+        force = bool((task.params or {}).get("force"))
+        append_log(task.id, f"certbot renew --cert-name {cert.lineage_name}" + ("（强制续期）" if force else ""))
+        cmd = [certbot_bin(), "renew", "--cert-name", cert.lineage_name, "--non-interactive",
+               "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2]]
+        if force:
+            cmd.append("--force-renewal")
+        code, output = run(cmd, on_line=lambda line: append_log(task.id, "  " + line[:200]))
+        if code != 0:
+            raise ValueError(f"certbot renew 退出码 {code}：\n" + "\n".join(output.splitlines()[-6:]))
+        if "No renewals were attempted" in output or "not due for renewal" in output:
+            append_log(task.id, "未进入续期窗口（剩余有效期 > 1/3），Certbot 未签发", level="WARN")
+            _finish(task, True, final_status="SKIPPED",
+                    summary="未进入续期窗口；如需立即续期请使用强制续期（受速率限制约束）")
+            return
+        # 解析新证书并回写
+        meta = parse_pem((lineage_dir(cert.lineage_name) / "cert.pem").read_text())
+        cert.not_before = meta["not_before"]
+        cert.not_after = meta["not_after"]
+        cert.serial_number = meta["serial"]
+        cert.fingerprint_sha256 = meta["fingerprint"]
+        cert.last_renew_time = timezone.now()
+        cert.status = "ACTIVE"
+        cert.save(update_fields=["not_before", "not_after", "serial_number", "fingerprint_sha256",
+                                 "last_renew_time", "status", "update_time"])
+        append_log(task.id, f"续期成功：新到期 {meta['not_after']:%Y-%m-%d}", level="SUCCESS")
+        # Deploy Hook：自动部署开关打开时创建部署任务（docs/workflows.html Deploy Hook）
+        if cert.auto_deploy:
+            from apps.cscm.tasks.framework import submit
+
+            try:
+                hook_task = submit("CERT_DEPLOY", f"续期后自动部署 {cert.certificate_name}",
+                                   params={"certificateId": cert.id}, trigger="hook",
+                                   user=None, certificate_id=cert.id, server_id=cert.server_id,
+                                   dedupe_keys=(("certificate_id", cert.id),))
+                append_log(task.id, f"已创建自动部署任务 {hook_task.taskNo}")
+            except Exception as hook_err:  # noqa: BLE001 部署任务创建失败不否定续期结果
+                append_log(task.id, f"自动部署任务创建失败：{hook_err}", level="WARN")
+        _finish(task, True, summary=f"续期成功，新到期 {meta['not_after']:%Y-%m-%d}")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("cert_renew failed")
+        append_log(task.id, f"续期失败：{str(exc)[:400]}", level="ERROR")
+        _finish(task, False, error=str(exc)[:800], error_code="RENEW_FAILED")
+
+
+# certbot / run 导入复用（模块内已定义 run）
+def run(cmd, on_line=None, timeout=840):
+    from apps.cscm.services.certbot import run as _run
+
+    return _run(cmd, on_line=on_line, timeout=timeout)

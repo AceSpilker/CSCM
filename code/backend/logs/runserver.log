@@ -1,16 +1,67 @@
-2026-11-30 17:31:58,014 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
-2026-11-30 17:32:01,123 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
-2026-11-30 17:32:01,147 INFO [-] django.server "GET /api/v1/certificates/ HTTP/1.1" 200 82
-2026-11-30 17:32:01,177 INFO [-] django.server "GET /api/v1/deployments/ HTTP/1.1" 200 82
-2026-11-30 17:32:44,021 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
-2026-11-30 17:32:44,091 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
-2026-11-30 17:32:44,092 INFO [-] django.server "GET /api/v1/domains/?page_size=100 HTTP/1.1" 200 375
-2026-11-30 17:32:44,099 INFO [-] django.server "GET /api/v1/dns-providers/?page_size=100 HTTP/1.1" 200 497
-2026-11-30 17:33:09,661 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
-2026-11-30 17:33:09,743 INFO [-] django.server "GET /api/v1/domains/?page_size=100 HTTP/1.1" 200 375
-2026-11-30 17:33:09,758 INFO [-] django.server "GET /api/v1/dns-providers/?page_size=100 HTTP/1.1" 200 497
-2026-11-30 17:33:09,774 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
-2026-11-30 17:33:55,020 INFO [-] django.server "GET /api/v1/domains/?page_size=100 HTTP/1.1" 200 375
-2026-11-30 17:33:55,020 INFO [-] django.server "GET /api/v1/dns-providers/?page_size=100 HTTP/1.1" 200 497
-2026-11-30 17:33:55,024 INFO [-] django.server "GET /api/v1/servers/?page_size=100 HTTP/1.1" 200 1204
-2026-11-30 17:34:08,746 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
+2026-11-30 17:37:32,662 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:37:35,788 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:37:35,851 INFO [-] django.server "GET /api/v1/renewal/ HTTP/1.1" 200 1042
+2026-11-30 17:37:35,879 ERROR [45b42c08f75f4309] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 84, in list
+    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
+                                     ^^^^^^
+AttributeError: 'CrontabSchedule' object has no attribute 'dom'
+2026-11-30 17:37:35,881 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
+2026-11-30 17:37:35,881 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
+2026-11-30 17:37:53,577 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
+Performing system checks...
+
+System check identified no issues (0 silenced).
+November 30, 2026 - 17:37:32
+Django version 5.1.15, using settings 'config.settings.dev'
+Starting development server at http://127.0.0.1:8010/
+Quit the server with CONTROL-C.
+
+2026-11-30 17:37:54,026 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:37:55,169 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:37:55,194 ERROR [5db536127c644dc6] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 86, in list
+    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
+                                     ^^^^^^
+AttributeError: 'CrontabSchedule' object has no attribute 'dom'
+2026-11-30 17:37:55,196 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
+2026-11-30 17:37:55,196 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
+2026-11-30 17:38:12,839 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
+Performing system checks...
+
+System check identified no issues (0 silenced).
+November 30, 2026 - 17:37:54
+Django version 5.1.15, using settings 'config.settings.dev'
+Starting development server at http://127.0.0.1:8010/
+Quit the server with CONTROL-C.
+
+2026-11-30 17:38:13,287 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:38:15,238 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:38:15,271 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2159
+2026-11-30 17:38:15,579 INFO [-] django.server "POST /api/v1/schedules/1/toggle/ HTTP/1.1" 200 61
+2026-11-30 17:38:15,771 INFO [-] django.server "POST /api/v1/schedules/1/toggle/ HTTP/1.1" 200 60
+2026-11-30 17:38:41,490 INFO [-] django.utils.autoreload /Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py changed, reloading.
+Performing system checks...
+
+System check identified no issues (0 silenced).
+November 30, 2026 - 17:38:13
+Django version 5.1.15, using settings 'config.settings.dev'
+Starting development server at http://127.0.0.1:8010/
+Quit the server with CONTROL-C.
+
+2026-11-30 17:38:41,905 INFO [-] django.utils.autoreload Watching for file changes with StatReloader
+2026-11-30 17:38:43,775 INFO [-] django.server "POST /api/v1/auth/login/ HTTP/1.1" 200 2011
+2026-11-30 17:38:43,820 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132
+2026-11-30 17:39:39,441 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:39:39,494 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
+2026-11-30 17:39:54,806 INFO [-] django.server "GET /api/v1/auth/me/ HTTP/1.1" 200 8726
+2026-11-30 17:39:54,867 INFO [-] django.server "GET /api/v1/tasks/4/?logs_after=-1 HTTP/1.1" 200 3265
+2026-11-30 17:40:51,228 INFO [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 200 2132

@@ -236,3 +236,25 @@ Requesting a certificate for api.example.com
 An unexpected error occurred:
 Error creating new order :: Cannot issue for "api.example.com": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy
 Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /Users/mrlin/ZCodeProject/CSCM/code/backend/var/certbot/logs/letsencrypt.log or re-run Certbot with -v for more details.
+2026-11-30 17:37:35,879 ERROR [45b42c08f75f4309] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 84, in list
+    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
+                                     ^^^^^^
+AttributeError: 'CrontabSchedule' object has no attribute 'dom'
+2026-11-30 17:37:35,881 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
+2026-11-30 17:37:35,881 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
+2026-11-30 17:37:55,194 ERROR [5db536127c644dc6] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_ops.py", line 86, in list
+    "cron": f"{cr.minute} {cr.hour} {cr.dom} {cr.mon} {cr.dow}",
+                                     ^^^^^^
+AttributeError: 'CrontabSchedule' object has no attribute 'dom'
+2026-11-30 17:37:55,196 ERROR [-] django.request Internal Server Error: /api/v1/schedules/
+2026-11-30 17:37:55,196 ERROR [-] django.server "GET /api/v1/schedules/ HTTP/1.1" 500 83
