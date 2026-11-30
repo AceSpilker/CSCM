@@ -10,7 +10,7 @@
 <main class="doc">
 
   <h1>后端设计</h1>
-  <p class="lead">后端基于 Prism（Django 5 + DRF + Celery）。本文只描述 CSCM 新增的部分：分层规则、领域服务 <code>cert_engine</code>、Celery 任务清单、并发与重试、日志脱敏和配置项；框架层已有的认证、RBAC、调度管理不再重复。</p>
+  <p class="lead">后端为自研 Django 5 + DRF + Celery 工程（<code>code/backend</code>，apps：common / system / cscm）。本文说明其分层规则与领域设计：分层规则、领域服务 <code>cert_engine</code>、Celery 任务清单、并发与重试、日志脱敏和配置项；框架层已有的认证、RBAC、调度管理不再重复。</p>
 
   <h2>分层与依赖规则</h2>
   <div class="diagram">

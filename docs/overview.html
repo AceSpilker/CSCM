@@ -29,6 +29,8 @@
     </tbody>
   </table>
 
+    <div class="callout note"><strong>实现说明（2026-11-30）：</strong>设计阶段的"基于 Prism 脚手架"方案已按评审结论调整为<b>自研实现</b>——代码位于 <code>code/backend</code>（Django 5 + DRF + Celery）与 <code>code/frontend</code>（Vue 3 + Element Plus），全部为 CSCM 原创代码；本中心文档定义的约定（响应体、六基础字段、RBAC、三队列、脱敏）均为实现所遵循的规范，文中提及 Prism 之处仅指设计期参考的约定来源，不构成代码依赖。已交付：阶段 0 脚手架、阶段 1 资源管理、阶段 2 证书申请（真实 certbot 对接 LE Staging 验证）、阶段 3 部署与回滚、阶段 4 自动续期与定时任务、阶段 5 监控告警与仪表盘真实统计。</div>
+
   <h2>项目背景与目标</h2>
   <p>业务服务器数量增加后，证书分散在各台服务器上手工申请、手工续期、手工部署，容易出现遗漏且无法统一审计。CSCM 用一个中央平台统一管理多台业务服务器上的域名与 HTTPS 证书，实现：</p>
   <ul>
@@ -50,7 +52,7 @@
     </tbody>
   </table>
 
-  <h2>基础设施：基于 Prism 脚手架</h2>
+  <h2>基础设施：自研实现，沿用统一设计约定</h2>
   <p>原设计文档要求"检查是否有可复用的项目基础代码"。调研确认 <code>BasicFramework</code>（产品名 <b>Prism</b>）正是可直接复用的全栈基础框架，技术栈与原设计文档完全一致（Django 5 + DRF + MySQL + Redis + Celery / django-celery-beat；Vue 3 + TypeScript + Vite + Element Plus + ECharts）。因此 CSCM <b>基于 Prism 复制改造</b>，而不是从零搭建：</p>
   <table>
     <thead><tr><th>直接复用的框架层</th><th>带来的能力</th></tr></thead>
@@ -69,7 +71,7 @@
   <table>
     <thead><tr><th>编号</th><th>决策</th><th>结论与理由</th></tr></thead>
     <tbody>
-      <tr><td>D1</td><td>脚手架</td><td>基于 Prism 复制改造，沿用其响应体、权限串、<code>BaseModel</code>、Celery 与日志约定；只在业务层新增代码。</td></tr>
+      <tr><td>D1</td><td>脚手架</td><td>代码全部自研（<code>code/backend</code> + <code>code/frontend</code>），沿用设计中心定义的统一约定（响应体 <code>{code,msgCode,data}</code>、六基础字段、RBAC 权限串、Celery 三队列、脱敏日志）——这些约定最初参照 Prism 设计，实现不依赖其代码。</td></tr>
       <tr><td>D2</td><td>证书状态拆分</td><td>生命周期 <code>status</code>（PENDING / ACTIVE / ERROR / ARCHIVED）与到期级别 <code>expiry_level</code>（NORMAL / REMIND / WARN / CRITICAL / EXPIRED）分开存储。到期预警与自动续期是两个独立机制，进入预警区间不等于续期失败。</td></tr>
       <tr><td>D3</td><td>DNS 验证双策略</td><td>有官方 Certbot 插件的服务商用<b>官方插件</b>（Cloudflare、Route 53 等）；没有的（阿里云、DNSPod、华为云等）用平台自带的 <b>Hook 适配器</b>（<code>--manual-auth-hook</code>）。两者对上层统一为 <code>DnsProviderAdapter</code> 接口。</td></tr>
       <tr><td>D4</td><td>任务真相源</td><td>任务状态以 MySQL 表 <code>ssl_task</code> 为唯一真相，Celery 只负责执行与投递；步骤日志写 <code>ssl_task_log</code>，结果后端用 <code>django-db</code>。Redis 只做队列、锁与进度缓存，可随时重建。</td></tr>
