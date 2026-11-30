@@ -138,7 +138,7 @@ class Command(BaseCommand):
              "log:operation:view", order=2)
         page(m_log, "TaskLog", "任务执行日志", "task-log", "tasks", "log/tasks/index",
              "log:task:view", order=3)
-        page(m_log, "DeploymentLog", "部署日志", "deploy-log", "deployments", "log/deployments/index",
+        page(m_log, "LogDeployment", "部署日志", "deploy-log", "deployments", "log/deployments/index",
              "log:deployment:view", order=4)
 
         # 系统管理
@@ -169,7 +169,7 @@ class Command(BaseCommand):
                  "Certificate", "CertificateApply", "CertificateDetail", "Deployment",
                  "Task", "TaskDetail", "OpsFailedTask", "Renewal", "Schedule",
                  "MonitorExpiry", "MonitorServers", "MonitorHttps", "MonitorAlert",
-                 "OperationLog", "LoginLog", "TaskLog", "DeploymentLog",
+                 "OperationLog", "LoginLog", "TaskLog", "LogDeployment",
                  "SystemUser", "SystemRole", "SystemMenu", "SystemConfig", "NotifyChannel"]
         DIRS = ["Resource", "Cert", "Ops", "CscmMonitor", "CscmLog", "System"]
         for code in ("sys_admin", "cert_admin", "ops", "viewer"):

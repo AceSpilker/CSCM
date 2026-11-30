@@ -25,8 +25,17 @@ python3 -m http.server 8932 --bind 127.0.0.1
 
 - 设计文档中心：<http://127.0.0.1:8932/docs/>（建议按左侧顺序阅读）
 - 高保真原型：<http://127.0.0.1:8932/prototype/>（演示账号任意输入即可进入；数据为虚构，时间固定在 2026-11-30）
-- 系统前端（开发）：<http://127.0.0.1:3007/>（`code/frontend && npm run dev`；种子账号 admin / Basic@2026）
-- 系统后端（开发）：<http://127.0.0.1:8010/readyz>（`code/backend && .venv/bin/python manage.py runserver 127.0.0.1:8010`）
+- 系统前端（开发）：<http://127.0.0.1:3007/>（`cd code/frontend && npm run dev`；种子账号 admin / Basic@2026）
+- 系统后端（开发）：<http://127.0.0.1:8010/readyz>（`cd code/backend && .venv/bin/python manage.py runserver 127.0.0.1:8010`）
+- Celery（异步任务与 Beat 计划；开发可选，不启动时任务保持 QUEUED）：
+
+  ```bash
+  cd code/backend
+  .venv/bin/celery -A config worker -Q default,heavy,io -l info
+  .venv/bin/celery -A config beat -l info
+  ```
+
+- 凭证加密主密钥：`cd code/backend && .venv/bin/python manage.py generate_master_key`（0600，须离线备份）
 
 ## 设计文档一览
 
