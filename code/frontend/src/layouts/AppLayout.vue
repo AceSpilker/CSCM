@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore, type MenuNode } from '@/stores/auth'
+import CommandPalette from '@/components/CommandPalette.vue'
 
 const store = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+const palette = ref<InstanceType<typeof CommandPalette> | null>(null)
 
 /** EP 图标名 → 图标组件（菜单 icon 存的是 EP 图标名，由 init_data 种子下发） */
 const ICONS: Record<string, any> = {
@@ -124,7 +126,7 @@ async function onLogout() {
         </template>
       </div>
       <div class="tb-right">
-        <div class="search">
+        <div class="search" @click="palette?.show()">
           <el-icon :size="15"><Search /></el-icon>
           <span>搜索服务器、域名、证书</span>
           <kbd>⌘K</kbd>
@@ -156,5 +158,6 @@ async function onLogout() {
     </header>
 
     <router-view />
+    <CommandPalette ref="palette" />
   </div>
 </template>

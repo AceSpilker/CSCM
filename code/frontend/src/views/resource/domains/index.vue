@@ -43,7 +43,18 @@ async function save() {
 }
 async function check(row: any) {
   await domainApi.check(row.id)
-  ElMessage.success(`解析检测任务已创建（自动化管理 → 任务管理 查看进度）`)
+  ElMessage.success('解析检测任务已创建（自动化管理 → 任务管理 查看进度）')
+}
+
+async function batchCheck() {
+  let n = 0
+  for (const row of list.value) {
+    try {
+      await domainApi.check(row.id)
+      n++
+    } catch { /* 去重冲突跳过 */ }
+  }
+  ElMessage.success(`已为 ${n} 个域名创建解析检测任务`)
 }
 async function remove(row: any) {
   await ElMessageBox.confirm(`删除域名「${row.domainName}」？已被证书覆盖时会被阻止。`, '删除域名', { type: 'warning' })
@@ -60,7 +71,8 @@ onMounted(async () => (await loadRefs(), load()))
 <template>
   <PageShell title="域名管理" desc="管理需要签发 HTTPS 证书的域名；统一采用 DNS-01 验证，_acme-challenge 记录由平台自动维护">
     <template #actions>
-      <el-button type="primary" @click="openCreate"><el-icon><Plus /></el-icon> 新增域名</el-button>
+      <button class="btn" @click="batchCheck"><el-icon :size="14"><Refresh /></el-icon> 全量检测解析</button>
+      <button class="btn btn-primary" @click="openCreate"><el-icon :size="14"><Plus /></el-icon> 新增域名</button>
     </template>
     <div class="card">
       <div class="card-body flush">

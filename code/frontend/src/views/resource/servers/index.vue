@@ -82,6 +82,17 @@ async function check(row: any) {
   ElMessage.success(`检测任务已创建 ${res.taskNo}（自动化管理 → 任务管理）`)
 }
 
+async function batchCheck() {
+  let n = 0
+  for (const row of list.value.filter((x) => x.status === 'ENABLED')) {
+    try {
+      await serverApi.check(row.id)
+      n++
+    } catch { /* 已有同类任务在跑则跳过（3001） */ }
+  }
+  ElMessage.success(`已为 ${n} 台服务器创建检测任务（自动化管理 → 任务管理）`)
+}
+
 async function remove(row: any) {
   await ElMessageBox.confirm(`删除服务器「${row.serverName}」？删除后同名可重新创建。`, '删除服务器', { type: 'warning' })
   await serverApi.remove(row.id)
@@ -95,6 +106,7 @@ onMounted(() => (load(), loadCreds()))
 <template>
   <PageShell title="服务器管理" desc="统一管理需要部署证书的业务服务器；SSH 凭证加密存储，Host Key 严格校验">
     <template #actions>
+      <button class="btn" @click="batchCheck"><el-icon :size="14"><DataLine /></el-icon> 批量检测</button>
       <button class="btn" @click="load"><el-icon :size="14"><Refresh /></el-icon> 刷新</button>
       <button class="btn btn-primary" @click="openCreate"><el-icon :size="14"><Plus /></el-icon> 新增服务器</button>
     </template>
