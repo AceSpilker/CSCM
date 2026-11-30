@@ -30,7 +30,7 @@ class ChannelViewSet(viewsets.ViewSet):
     rbac_permissions = {
         "list": "notify:channel:manage", "create": "notify:channel:manage",
         "update": "notify:channel:manage", "destroy": "notify:channel:manage",
-        "test": "notify:channel:test", "digest": "notify:channel:test",
+        "test": "notify:channel:test", "digest": "notify:channel:test", "routing": "notify:channel:manage",
     }
 
     def list(self, request):
@@ -42,16 +42,38 @@ class ChannelViewSet(viewsets.ViewSet):
                         "channelType": types.get(l.channel_id, ""), "subject": l.subject,
                         "status": l.status, "error": l.error_message or None,
                         "sentAt": lt(l.sent_at).strftime("%Y-%m-%d %H:%M:%S")} for l in recent]
-        # 告警路由规则：按 min_level 推导各级别会命中的渠道（docs/modules.html 通知配置）
-        enabled = [c for c in NotificationChannel.objects.filter(enabled=True)]
-        def hit(level):
-            return [c.channel_type for c in enabled if LEVEL_ORDER.get(level, 0) >= LEVEL_ORDER.get(c.min_level, 0)]
-        routing = [
-            {"level": "CRITICAL", "channels": hit("CRITICAL"), "silence": "同一对象 1 小时内合并"},
-            {"level": "WARN", "channels": hit("WARN"), "silence": "同一对象 4 小时内合并"},
-            {"level": "INFO", "channels": hit("INFO"), "silence": "仅站内，不推送"},
-        ]
-        return Response(ok({"list": rows, "recentLogs": recent_rows, "routing": routing}))
+        return Response(ok({"list": rows, "recentLogs": recent_rows, "routing": self._routing_rows()}))
+
+    @staticmethod
+    def _routing_rows() -> list:
+        """告警路由规则（可编辑）：各级别配置的渠道类型 + 当前实际会命中的已启用渠道。"""
+        from apps.cscm.services.notify import routing_rules
+
+        rules = routing_rules()
+        enabled = list(NotificationChannel.objects.filter(enabled=True))
+        silence = {"CRITICAL": "同一对象 1 小时内合并", "WARN": "同一对象 4 小时内合并", "INFO": "仅站内，不推送"}
+        return [{"level": level, "channels": rules[level], "silence": silence[level],
+                 "activeChannels": [c.channel_type for c in enabled if c.channel_type in rules[level]
+                                    and LEVEL_ORDER[level] >= LEVEL_ORDER.get(c.min_level, 0)]}
+                for level in ("CRITICAL", "WARN", "INFO")]
+
+    @action(detail=False, methods=["get", "put"], url_path="routing")
+    def routing(self, request):
+        """告警类型 → 渠道的路由规则（docs/api.html GET|PUT /channels/routing/，整体保存，写审计）。"""
+        from apps.cscm.services.notify import save_routing
+
+        if request.method == "GET":
+            return Response(ok({"rules": self._routing_rows()}))
+        body = request.data or {}
+        rules = body.get("rules") or body
+        if isinstance(rules, list):
+            rules = {r.get("level"): r.get("channels") or [] for r in rules if isinstance(r, dict)}
+        if not isinstance(rules, dict) or not all(k in ("CRITICAL", "WARN", "INFO") for k in rules):
+            raise BizError(422, "SYS.PARAM_INVALID", "rules 须为 {CRITICAL|WARN|INFO: [渠道类型]} 结构")
+        if not (rules.get("CRITICAL") or rules.get("WARN") or rules.get("INFO")):
+            raise BizError(422, "SYS.PARAM_INVALID", "至少为一个级别配置渠道")
+        save_routing(rules)
+        return Response(ok({"rules": self._routing_rows()}, "NOTIFY.ROUTING_SAVED"))
 
     def create(self, request):
         body = request.data or {}
@@ -71,6 +93,9 @@ class ChannelViewSet(viewsets.ViewSet):
         fill_audit_user(c, request.user.id)
         c.save()
         return Response(ok(channel_payload(c)))
+
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
 
     def update(self, request, pk=None):
         c = NotificationChannel.objects.filter(pk=pk).first()
@@ -110,7 +135,7 @@ class ChannelViewSet(viewsets.ViewSet):
                                            error_message="渠道未启用", sent_at=_now())
             c.last_sent_at, c.last_result = _now(), "FAILED"
             c.save(update_fields=["last_sent_at", "last_result", "update_time"])
-            raise BizError(422, "NOTIFY.CHANNEL_DISABLED", "请先启用该渠道并完成配置")
+            raise BizError(1001, "NOTIFY.CHANNEL_DISABLED", "请先启用该渠道并完成配置")
         from apps.cscm.services.notify import send_to_channel
 
         try:
@@ -120,7 +145,7 @@ class ChannelViewSet(viewsets.ViewSet):
                                            error_message=str(exc)[:400], sent_at=_now())
             c.last_sent_at, c.last_result = _now(), "FAILED"
             c.save(update_fields=["last_sent_at", "last_result", "update_time"])
-            raise BizError(422, "NOTIFY.SEND_FAILED", f"发送失败：{str(exc)[:160]}") from exc
+            raise BizError(1001, "NOTIFY.SEND_FAILED", f"发送失败：{str(exc)[:160]}") from exc
         c.last_sent_at = _now()
         c.last_result = "SUCCESS"
         c.save(update_fields=["last_sent_at", "last_result", "update_time"])

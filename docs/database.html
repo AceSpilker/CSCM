@@ -133,6 +133,7 @@
       <tr><td>disk_used_gb · disk_total_gb</td><td>INT</td><td>NULL</td><td>最近一次磁盘使用</td></tr>
       <tr><td>dir_perm_status</td><td>VARCHAR(32)</td><td>—</td><td>OK / WARN / UNKNOWN（证书目录权限）</td></tr>
       <tr><td>last_check_time</td><td>DATETIME</td><td>NULL</td><td>最近检测时间</td></tr>
+      <tr><td>error_message</td><td>TEXT</td><td>NULL</td><td>进入 ERROR 的原因（Host Key 指纹不符 / 检测失败）；人工重新确认指纹后清空并恢复</td></tr>
       <tr><td>remark</td><td>TEXT</td><td>—</td><td>备注</td></tr>
       <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
@@ -210,6 +211,7 @@
       <tr><td>serial_number</td><td>VARCHAR(255)</td><td>NULL · <code>idx_certificate_serial</code></td><td>证书序列号（十六进制）</td></tr>
       <tr><td>fingerprint_sha256</td><td>VARCHAR(64)</td><td>NULL · <code>idx_certificate_fingerprint</code></td><td>DER 的 SHA-256 指纹</td></tr>
       <tr><td>key_type</td><td>VARCHAR(32)</td><td>NULL</td><td>ECDSA P-256 / RSA 2048</td></tr>
+      <tr><td>signature_algorithm</td><td>VARCHAR(64)</td><td>NULL</td><td>签名算法，解析自证书 signatureAlgorithmOID（如 <code>ECDSA with SHA-256</code>），不按密钥类型推断</td></tr>
       <tr><td>not_before · not_after</td><td>DATETIME</td><td><code>idx_certificate_not_after</code></td><td>生效 / 到期时间</td></tr>
       <tr><td>status</td><td>VARCHAR(32)</td><td><code>idx_certificate_status</code></td><td>PENDING / ACTIVE / ERROR / ARCHIVED</td></tr>
       <tr><td>expiry_level</td><td>VARCHAR(32)</td><td><code>idx_certificate_expiry_level</code></td><td>NORMAL / REMIND / WARN / CRITICAL / EXPIRED（派生）</td></tr>

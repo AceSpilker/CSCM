@@ -114,7 +114,7 @@ class ScheduleViewSet(viewsets.ViewSet):
         if not task.startswith("cscm.tasks."):
             raise BizError(422, "SYS.PARAM_INVALID", "任务名须以 cscm.tasks. 开头")
         if PeriodicTask.objects.filter(name=name).exists():
-            raise BizError(409, "SYS.DUPLICATE", "计划名称已存在")
+            raise BizError(1001, "SYS.DUPLICATE", "计划名称已存在")
         try:
             cr, _ = CrontabSchedule.objects.get_or_create(
                 minute=cron[0], hour=cron[1], day_of_week=cron[4], day_of_month=cron[2],

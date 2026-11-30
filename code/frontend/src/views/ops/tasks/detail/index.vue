@@ -1,25 +1,42 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import CardShell from '@/components/CardShell.vue'
 import StepList from '@/components/StepList.vue'
-import { toast, confirm, taskToast } from '@/components/ui/feedback'
+import ListState from '@/components/ListState.vue'
+import { toast, confirm } from '@/components/ui/feedback'
 import { M, TTYPE, TONE_VAR } from '@/components/ui/status'
 import { depStepsOf, inferSteps, type StepRow } from '@/components/ui/taskSteps'
 import { deploymentApi, taskApi } from '@/api/task'
+import { FINAL_STATUS, useTaskPolling } from '@/composables/useTaskPolling'
 
 const route = useRoute()
 const router = useRouter()
-const task = ref<any>(null)
 const logs = ref<any[]>([])
 const logsEl = ref<HTMLElement | null>(null)
 const depSteps = ref<any[]>([])
-let timer: number | null = null
-let slowCount = 0
 
-const FINAL = ['SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED']
-const final = computed(() => !!task.value && FINAL.includes(task.value.taskStatus))
+/** 统一任务轮询（docs/frontend.html）：2s → 60s 后 5s；连续 5 次失败间隔加倍（上限 30s）并置 livePaused；终态停止 */
+const { task, paused: livePaused, error: loadError, start: startPoll, stop: stopPoll, refresh: refreshTask } = useTaskPolling({
+  onUpdate: (t, newLogs, initial) => {
+    if (initial) { logs.value = []; depSteps.value = [] }
+    if (newLogs.length) {
+      const el = logsEl.value
+      // 用户已向上翻看旧日志时不强制吸底
+      const stick = initial || !el || !logs.value.length || el.scrollHeight - el.scrollTop - el.clientHeight < 40
+      logs.value.push(...newLogs)
+      if (stick) requestAnimationFrame(() => logsEl.value?.scrollTo({ top: logsEl.value.scrollHeight }))
+    }
+    if (initial && t.taskType === 'CERT_DEPLOY') {
+      if (t.steps?.length) depSteps.value = t.steps
+      else if (t.deploymentId) deploymentApi.detail(t.deploymentId).then((d: any) => { depSteps.value = d.steps || [] }).catch(() => { /* 部署记录缺失时按日志推断 */ })
+    }
+  },
+})
+const final = computed(() => !!task.value && FINAL_STATUS.includes(task.value.taskStatus))
+const TRIGGER: Record<string, string> = { manual: '手动', scheduled: '定时', hook: 'Hook', system: '系统', retry: '重试', compensate: '补偿' }
+const triggerText = computed(() => TRIGGER[task.value?.triggerType] || '系统')
 
 /** 步骤状态：部署 / 回滚任务取真实部署步骤记录；其余按日志推进量推断，终态按任务结果标注 */
 const steps = computed<StepRow[]>(() => {
@@ -39,45 +56,34 @@ const typeMeta = computed(() => TTYPE[task.value?.taskType] || ['hash', task.val
 const typeGrad = computed(() => ({ green: 'linear-gradient(135deg,#12b76a,#4ade9a)', red: 'linear-gradient(135deg,#ef4444,#fb7f87)', violet: 'linear-gradient(135deg,#7b61ff,#b388ff)', orange: 'linear-gradient(135deg,#f97316,#fbbf24)', cyan: 'linear-gradient(135deg,#06b6d4,#67e8f9)', amber: 'linear-gradient(135deg,#f59e0b,#fcd34d)', pink: 'linear-gradient(135deg,#ec4899,#f9a8d4)', blue: 'linear-gradient(135deg,#3d63f5,#6f8bff)' }[typeMeta.value[2]] || 'linear-gradient(135deg,#3d63f5,#6f8bff)'))
 void TONE_VAR
 
-async function load(initial = false) {
-  const after = initial ? -1 : logs.value.length ? logs.value[logs.value.length - 1].seq : -1
-  const data: any = await taskApi.detail(Number(route.params.id), after)
-  task.value = data
-  if (data.logs?.length) {
-    logs.value.push(...data.logs)
-    requestAnimationFrame(() => logsEl.value?.scrollTo({ top: logsEl.value.scrollHeight }))
-  }
-  if (initial && data.taskType === 'CERT_DEPLOY' && data.deploymentId) {
-    try { const d: any = await deploymentApi.detail(data.deploymentId); depSteps.value = d.steps || [] } catch { /* 部署记录缺失时按日志推断 */ }
-  }
-}
-function schedule() {
-  if (final.value) return
-  // docs：RUNNING 每 2 秒轮询，60 秒后改 5 秒；终态停止
-  const interval = slowCount >= 30 ? 5000 : 2000
-  timer = window.setTimeout(async () => { await load(); slowCount++; schedule() }, interval)
+function enter() {
+  stopPoll()
+  logs.value = []
+  depSteps.value = []
+  startPoll(Number(route.params.id))
 }
 async function retry() {
+  const ok = await confirm({ title: '重试任务', okText: '创建重试任务', icon: 'refresh', text: `将以任务「${task.value.taskNo}」的参数新建一条任务，原任务记录保留不变。` })
+  if (!ok) return
   const res: any = await taskApi.retry(task.value.id)
-  taskToast('重试', res.taskNo || task.value.taskNo)
-  logs.value = []; depSteps.value = []; slowCount = 0
-  await load(true)
-  schedule()
+  toast.success('已创建重试任务', res.taskNo || res.task_no || '')
+  router.replace(`/ops/tasks/${res.id || res.task_id}`)
 }
 async function cancel() {
-  const ok = await confirm({ title: '取消任务', danger: true, okText: '确认取消', icon: 'x', text: `取消任务「${task.value.taskNo}」？进行中的远端动作会尽力终止。` })
+  const ok = await confirm({ title: '取消任务', danger: true, okText: '确认取消', icon: 'x', text: `取消任务「${task.value.taskNo}」？尚未开始执行的任务将被撤销，不会在目标服务器上执行任何动作。` })
   if (!ok) return
   await taskApi.cancel(task.value.id)
   toast.info('任务已取消', task.value.taskNo)
-  await load(true)
+  refreshTask()
 }
 async function copyNo() {
   try { await navigator.clipboard.writeText(task.value.taskNo) } catch { /* 非安全上下文下不可用 */ }
   toast.success('已复制', task.value.taskNo)
 }
 
-onMounted(async () => { await load(true); schedule() })
-onBeforeUnmount(() => timer && clearTimeout(timer))
+onMounted(enter)
+// 同一路由组件内切换任务（重试链路跳转、⌘K 搜索跳转）时重新加载；离开页面时由 composable 自动停止轮询
+watch(() => route.params.id, (nv, ov) => { if (nv && nv !== ov) enter() })
 </script>
 
 <template>
@@ -88,13 +94,17 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
       <Pill :map="M.TASK" :k="task.taskStatus" />
     </template>
     <template #desc>
-      {{ task.taskName }} · {{ task.triggerType === 'manual' ? '手动' : task.triggerType === 'schedule' ? '定时' : '系统' }} · {{ task.triggeredByName || '系统' }} · <span class="mono">{{ task.createTime }}</span>
+      {{ task.taskName }} · {{ triggerText }} · {{ task.triggeredByName || '系统' }} · <span class="mono">{{ task.createTime }}</span>
     </template>
     <template #actions>
-      <button v-if="(task.taskStatus === 'FAILED' || task.taskStatus === 'CANCELLED') && $can('ops:task:retry')" class="btn btn-primary" type="button" @click="retry"><CIcon name="refresh" />重试任务</button>
-      <button v-if="['PENDING', 'QUEUED'].includes(task.taskStatus) && $can('ops:task:cancel')" class="btn btn-danger" type="button" @click="cancel"><CIcon name="x" />取消任务</button>
+      <button v-if="task.canRetry && $can('ops:task:retry')" class="btn btn-primary" type="button" @click="retry"><CIcon name="refresh" />重试任务</button>
+      <button v-if="task.canCancel && $can('ops:task:cancel')" class="btn btn-danger" type="button" @click="cancel"><CIcon name="x" />取消任务</button>
       <button class="btn" type="button" @click="copyNo"><CIcon name="copy" />复制编号</button>
     </template>
+
+    <div v-if="livePaused" class="notice warn mb" data-testid="live-paused">
+      <CIcon name="pause" /><div><b>实时更新已暂停</b><div>与服务的连接不稳定，页面正在以更低频率自动重试；恢复后会补齐期间产生的日志。</div></div>
+    </div>
 
     <div class="detail-grid">
       <div class="col hold">
@@ -126,7 +136,12 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
           <div class="kv">
             <div class="kv-item"><span>任务类型</span><b>{{ typeMeta[1] }}</b></div>
             <div class="kv-item"><span>队列</span><b class="mono">cscm.{{ task.queue }}</b></div>
-            <div class="kv-item"><span>触发方式</span><b>{{ task.triggerType === 'manual' ? '手动' : task.triggerType === 'schedule' ? '定时' : '系统' }} · {{ task.triggeredByName || '系统' }}</b></div>
+            <div class="kv-item"><span>触发方式</span><b>{{ triggerText }} · {{ task.triggeredByName || '系统' }}</b></div>
+            <div v-if="task.retryOfTaskNo || task.retriedTaskNo" class="kv-item"><span>重试链路</span><b>
+              <a v-if="task.retryOfTaskNo" class="link" @click="router.push(`/ops/tasks/${task.retryOfId}`)">← {{ task.retryOfTaskNo }}</a>
+              <span v-if="task.retryOfTaskNo && task.retriedTaskNo"> · </span>
+              <a v-if="task.retriedTaskNo" class="link" @click="router.push(`/ops/tasks/${task.retriedTaskId}`)">{{ task.retriedTaskNo }} →</a>
+            </b></div>
             <div class="kv-item"><span>关联证书</span><b><a v-if="task.certificateId" class="link" @click="router.push(`/cert/certificates/${task.certificateId}`)">{{ task.certificateName || '证书 #' + task.certificateId }}</a><span v-else>—</span></b></div>
             <div class="kv-item"><span>关联服务器</span><b><a v-if="task.serverId" class="link" @click="router.push(`/resource/servers/${task.serverId}`)">{{ task.serverName || '服务器 #' + task.serverId }}</a><span v-else>—</span></b></div>
             <div class="kv-item"><span>关联域名</span><b class="mono">{{ task.domainName || '—' }}</b></div>
@@ -134,7 +149,7 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
             <div class="kv-item"><span>开始时间</span><b class="mono">{{ task.startTime || '—' }}</b></div>
             <div class="kv-item"><span>结束时间</span><b class="mono">{{ task.endTime || '—' }}</b></div>
             <div class="kv-item"><span>执行耗时</span><b>{{ duration }}</b></div>
-            <div class="kv-item"><span>重试次数</span><b>{{ task.retryCount }} / {{ task.maxRetry }}</b></div>
+            <div class="kv-item"><span>自动重试</span><b>{{ task.retryCount }} / {{ task.maxRetry }}<template v-if="task.taskStatus === 'RETRYING' && task.nextRetryAt"> · {{ task.nextRetryAt }} 后重试</template></b></div>
             <div class="kv-item"><span>任务编号</span><b class="mono">{{ task.taskNo }}</b></div>
           </div>
         </CardShell>
@@ -142,7 +157,10 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
       </div>
     </div>
   </PageShell>
-  <PageShell v-else title="任务详情" />
+  <PageShell v-else :title="loadError ? '任务加载失败' : '任务详情'" back back-text="任务列表" @back="router.push('/ops/tasks')">
+    <template v-if="loadError" #actions><button class="btn btn-primary" type="button" @click="enter"><CIcon name="refresh" />重新加载</button></template>
+    <ListState :loading="!loadError" icon="terminal" title="任务加载失败" desc="任务可能已被清理，或服务暂时不可用；可返回列表或重新加载。" />
+  </PageShell>
 </template>
 
 <style scoped>

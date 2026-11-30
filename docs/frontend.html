@@ -20,7 +20,7 @@
   </script>
 
   <h2>工程落位</h2>
-  <p>Prism 规定业务代码只能放在 <code>frontend/src/views/business/*</code>；接口层与类型定义放在 <code>frontend/src/api/business/*</code>。CSCM 作为一个业务模块 <code>cscm</code> 放入，不改框架层文件：</p>
+  <p>独立工程后目录按功能域平铺在 <code>frontend/src/views/*</code>（dashboard / resource / cert / ops / monitor / notify / system / log），接口层与类型定义放在 <code>frontend/src/api/*</code>；通用组件在 <code>src/components/*</code>，组合式函数在 <code>src/composables/*</code>（如统一轮询 <code>useTaskPolling</code>）：</p>
   <pre><code>frontend/src/
 ├── api/business/cscm/
 │   ├── types.ts                 # 与后端 Serializer 一一对应的类型

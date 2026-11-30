@@ -12,8 +12,11 @@ from apps.common.exceptions import ParamInvalid
 from apps.common.permissions import RbacPermission
 from apps.common.response import ok, lt
 from apps.cscm.models import Certificate, CertificateDomain, Deployment, Domain, HealthCheck, Server, SslTask
+from apps.cscm.errors import CERT_HAS_ACTIVE_DEPLOYMENT, STATUS_INVALID, err
 from apps.cscm.services.issue import precheck
-from apps.cscm.tasks.framework import submit, task_payload
+from apps.cscm.services.tasks import cancel_related
+from apps.cscm.tasks.framework import accepted, submit, task_payload
+from apps.cscm.views_common import require_confirm
 from apps.cscm.views_deploy import deployment_payload
 
 
@@ -29,10 +32,9 @@ def cert_payload(c: Certificate, detail: bool = False, server=None, san_count: i
     if c.not_after:
         remaining = (c.not_after.date() - timezone.localdate()).days
     if c.expiry_level in ("", None) and c.status == "ACTIVE":
-        c.expiry_level = ("EXPIRED" if remaining is not None and remaining < 0 else
-                          "CRITICAL" if remaining is not None and remaining <= 7 else
-                          "WARN" if remaining is not None and remaining <= 15 else
-                          "REMIND" if remaining is not None and remaining <= 30 else "NORMAL")
+        from apps.cscm.services.expiry import expiry_level
+
+        c.expiry_level = expiry_level(c.not_after) or "NORMAL"   # 阈值统一见 services.expiry
     data = {
         "id": c.id, "certificateName": c.certificate_name, "lineageName": c.lineage_name,
         "primaryDomain": c.primary_domain, "domains": names or [c.primary_domain],
@@ -46,9 +48,12 @@ def cert_payload(c: Certificate, detail: bool = False, server=None, san_count: i
         "fingerprint": c.fingerprint_sha256,
         "fingerprintMasked": (c.fingerprint_sha256[:8] + "…" + c.fingerprint_sha256[-4:]) if c.fingerprint_sha256 else None,
         "keyType": c.key_type,
-        "signatureAlgorithm": next((v for k, v in SIG_ALGO.items() if k in (c.key_type or "").lower()), c.key_type or "—"),
+        "signatureAlgorithm": c.signature_algorithm or next((v for k, v in SIG_ALGO.items() if k in (c.key_type or "").lower()), c.key_type or "—"),
         "notBefore": lt(c.not_before).strftime("%Y-%m-%d") if c.not_before else None,
         "notAfter": lt(c.not_after).strftime("%Y-%m-%d") if c.not_after else None,
+        # 详情页展示完整时间（docs/modules.html 时间统一 YYYY-MM-DD HH:mm:ss），列表仍用日期
+        "notBeforeTime": lt(c.not_before).strftime("%Y-%m-%d %H:%M:%S") if c.not_before else None,
+        "notAfterTime": lt(c.not_after).strftime("%Y-%m-%d %H:%M:%S") if c.not_after else None,
         "status": c.status, "expiryLevel": c.expiry_level or "PENDING",
         "autoRenew": c.auto_renew, "autoDeploy": c.auto_deploy,
         "healthCheckMode": c.health_check_mode,
@@ -74,16 +79,17 @@ class CertificateViewSet(viewsets.ViewSet):
         "update": "cert:certificate:update", "archive": "cert:certificate:archive",
         "renew": "cert:certificate:renew", "check": "cert:certificate:check",
         "deploy": "cert:certificate:deploy", "related": "cert:certificate:view", "https_check": "cert:certificate:check",
+        "verify": "cert:certificate:check", "download": "cert:certificate:view", "destroy": "cert:certificate:delete",
     }
 
     def list(self, request):
         """证书列表（原型 /certificates）：标签 全部 / 正常 / 即将到期 / 已过期 / 异常 / 申请中；服务器 / 环境筛选。"""
         from django.db.models import Q
 
-        from apps.cscm.views_common import tab_counts
+        from django.db.models import F
 
         base = Certificate.objects.all()
-        qs = base.order_by("-id")
+        qs = base.annotate(_na=F("not_after")).order_by(F("not_after").asc(nulls_last=True), "id")
         qp = request.query_params
         today = timezone.localdate()
         # 到期级别：优先用回写字段；为空时按到期天数计算（扫描任务未跑过的新证书）
@@ -114,8 +120,9 @@ class CertificateViewSet(viewsets.ViewSet):
             elif na is None:
                 raw["ERROR"] = raw.get("ERROR", 0) + 1
             else:
-                d = (na.date() - today).days
-                k = "EXPIRED" if d < 0 else "CRITICAL" if d <= 7 else "WARN" if d <= 15 else "REMIND" if d <= 30 else "NORMAL"
+                from apps.cscm.services.expiry import expiry_level
+
+                k = expiry_level(na, today)
                 raw[k] = raw.get(k, 0) + 1
         counts = {"ALL": sum(raw.values()), "NORMAL": raw.get("NORMAL", 0), "EXPIRING": raw.get("REMIND", 0) + raw.get("WARN", 0) + raw.get("CRITICAL", 0),
                   "EXPIRED": raw.get("EXPIRED", 0), "ERROR": raw.get("ERROR", 0), "PENDING": raw.get("PENDING", 0)}
@@ -125,7 +132,7 @@ class CertificateViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
         server = Server.all_objects.filter(id=c.server_id).first()
         return Response(ok(cert_payload(c, detail=True, server=server)))
 
@@ -137,7 +144,7 @@ class CertificateViewSet(viewsets.ViewSet):
 
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
         history = [task_payload(t) for t in SslTask.objects.filter(certificate_id=c.id, task_type__in=("CERT_ISSUE", "CERT_RENEW")).order_by("-id")[:100]]
         deps = list(Deployment.all_objects.filter(certificate_id=c.id).order_by("-id")[:100])
         checks = [{"id": h.id, "checkTime": lt(h.check_time).strftime("%Y-%m-%d %H:%M:%S"), "checkType": h.check_type, "httpStatus": h.http_status,
@@ -155,22 +162,45 @@ class CertificateViewSet(viewsets.ViewSet):
         """证书有效性检测（202 + 任务号）。"""
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
         task = submit("CERT_VERIFY", f"证书检测 {c.primary_domain}", params={"certificateId": c.id},
                       trigger="manual", user=request.user, certificate_id=c.id, server_id=c.server_id,
                       dedupe_keys=(("certificate_id", c.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
+
+    @action(detail=True, methods=["post"], url_path="verify")
+    def verify(self, request, pk=None):
+        """证书有效性检测（docs/api.html 路径 verify/，与 check/ 等价）。"""
+        return self.check(request, pk)
+
+    @action(detail=True, methods=["get"], url_path="download")
+    def download(self, request, pk=None):
+        """只下载 fullchain.pem（docs/security.html：私钥不提供任何下载 / 查看接口）。"""
+        c = Certificate.objects.filter(pk=pk).first()
+        if not c:
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
+        from django.http import FileResponse
+
+        from apps.cscm.services.certbot import lineage_dir
+
+        path = lineage_dir(c.lineage_name) / "fullchain.pem"
+        if not path.exists():
+            raise err(404, "SYS.NOT_FOUND", "证书文件不存在（lineage 缺失）")
+        resp = FileResponse(open(path, "rb"), content_type="application/x-pem-file", as_attachment=True,
+                            filename=f"{c.primary_domain}-fullchain.pem")
+        resp["Content-Length"] = path.stat().st_size
+        return resp
 
     @action(detail=True, methods=["post"], url_path="https_check")
     def https_check(self, request, pk=None):
         """HTTPS 连通性检测（202 + 任务号）。"""
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
         task = submit("HTTPS_CHECK", f"HTTPS 检测 {c.primary_domain}", params={"certificateId": c.id, "domain": c.primary_domain},
                       trigger="manual", user=request.user, certificate_id=c.id, server_id=c.server_id,
                       dedupe_keys=(("certificate_id", c.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
     @action(detail=False, methods=["post"])
     def precheck(self, request):
@@ -208,63 +238,93 @@ class CertificateViewSet(viewsets.ViewSet):
                     "confirmProduction": bool(body.get("confirmProduction"))},
             trigger="manual", user=request.user, server_id=body["serverId"],
             dedupe_keys=(("certificate_id", None),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no,
-                            "taskType": task.task_type}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
+
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
 
     def update(self, request, pk=None):
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
         body = request.data or {}
         for f in ("autoRenew", "autoDeploy"):
             if f in body:
                 setattr(c, f, bool(body[f]))
         if "healthCheckMode" in body:
             c.health_check_mode = body["healthCheckMode"]
-        c.save(update_fields=["auto_renew", "auto_deploy", "health_check_mode", "update_time"])
+        if "remark" in body:
+            c.remark = str(body["remark"])[:2000]
+        c.save(update_fields=["auto_renew", "auto_deploy", "health_check_mode", "remark", "update_time"])
         return Response(ok(cert_payload(c)))
 
     @action(detail=True, methods=["post"])
     def deploy(self, request, pk=None):
-        """手动部署（202 + 任务号；docs：部署确认由前端二次确认完成）。"""
+        """手动部署（docs/api.html：{server_ids[], confirm:true} → 202；{preview:true} 同步返回将被替换的当前版本）。"""
+        from apps.cscm.services.cert_ops import deploy_certificate, deploy_preview
+
+        body = request.data or {}
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
-        if c.status != "ACTIVE":
-            raise _err(400, "CERT.NOT_ACTIVE", "仅有效证书可部署")
-        from apps.cscm.services.deploy import _combined_checksum
-        from apps.cscm.services.certbot import lineage_dir
-        if not (lineage_dir(c.lineage_name) / "fullchain.pem").exists():
-            raise _err(400, "CERT.LINEAGE_MISSING", "lineage 文件缺失（中央服务器 Certbot 目录）")
-        _combined_checksum(c.lineage_name)   # 顺带验证私钥可读
-        task = submit("CERT_DEPLOY", f"部署证书 {c.certificate_name}",
-                      params={"certificateId": c.id}, trigger="manual", user=request.user,
-                      certificate_id=c.id, server_id=c.server_id,
-                      dedupe_keys=(("certificate_id", c.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
+        if body.get("preview"):
+            return Response(ok(deploy_preview(c)))
+        return accepted(deploy_certificate(c, body, request.user))
 
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):
-        """归档（删除实为归档，docs/modules.html）：停止续期与部署、释放域名。"""
+        """归档（docs/api.html archive/）：取消进行中的任务、释放域名占用、停止续期与部署；生效中的部署保留但不再续期。"""
+        body = request.data or {}
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
+        if c.status == "ARCHIVED":
+            raise err(*STATUS_INVALID, message="证书已归档")
+        require_confirm(body)
+        cancelled = cancel_related(certificate_id=c.id, user=request.user)
         c.status = "ARCHIVED"
-        c.save(update_fields=["status", "update_time"])
-        CertificateDomain.objects.filter(certificate_id=c.id).delete()   # 释放域名占用
-        return Response(ok(None, "CERT.ARCHIVED"))
+        c.auto_renew, c.auto_deploy = False, False
+        c.expiry_level = ""
+        c.save(update_fields=["status", "auto_renew", "auto_deploy", "expiry_level", "update_time"])
+        # 释放域名占用：关联行逻辑删除（docs/database.html：随证书归档一起置 1，禁止物理 delete）
+        for cd in CertificateDomain.objects.filter(certificate_id=c.id):
+            cd.mark_deleted(getattr(request.user, "id", None))
+        return Response(ok({"cancelledTasks": cancelled, "releasedDomains": CertificateDomain.all_objects.filter(certificate_id=c.id, del_flag=True).count()}, "CERT.ARCHIVED"))
+
+    def destroy(self, request, pk=None):
+        """逻辑删除：仅限已归档证书（否则 3014），存在生效中的部署返回 3006；lineage 唯一键改写释放。"""
+        c = Certificate.objects.filter(pk=pk).first()
+        if not c:
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
+        if c.status != "ARCHIVED":
+            raise err(*STATUS_INVALID, message="证书只能先归档再删除")
+        active = Deployment.objects.filter(certificate_id=c.id, deploy_status="SUCCESS").order_by("-id").first()
+        if active and c.deployed_version and active.release_version == c.deployed_version:
+            raise err(*CERT_HAS_ACTIVE_DEPLOYMENT, data={"deploy_no": active.deploy_no})
+        require_confirm(request.data or {})
+        origin = c.lineage_name
+        c.lineage_name = f"{origin[:200]}__del__{c.id}"[:255]
+        c.save(update_fields=["lineage_name", "update_time"])       # 释放业务唯一键（docs/database.html）
+        c.mark_deleted(getattr(request.user, "id", None))
+        return Response(ok(None, "CERT.DELETED"))
 
     @action(detail=True, methods=["post"])
     def renew(self, request, pk=None):
         c = Certificate.objects.filter(pk=pk).first()
         if not c:
-            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
-        force = bool((request.data or {}).get("force"))
+            raise err(404, "SYS.NOT_FOUND", "证书不存在")
+        body = request.data or {}
+        if c.status not in ("ACTIVE", "ERROR"):
+            raise err(*STATUS_INVALID, message="仅有效或异常状态的证书可续期")
+        force = bool(body.get("force"))
+        if force:
+            # 强制续期受 Let's Encrypt 速率限制约束（同组域名每周 5 张），必须显式确认并留痕
+            require_confirm(body)
         task = submit("CERT_RENEW", f"续期证书 {c.certificate_name}",
                       params={"certificateId": c.id, "force": force}, trigger="manual",
                       user=request.user, certificate_id=c.id,
                       dedupe_keys=(("certificate_id", c.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
 
 class TaskOpsMixin:  # 任务重试 / 取消入口已由 views_task.TaskViewSet 提供
@@ -279,8 +339,3 @@ def _paginate(request, qs):
     items = p.paginate_queryset(qs, request)
     return items, p.page.paginator.count, p.page.number, p.get_page_size(request)
 
-
-def _err(*args):
-    from apps.common.exceptions import BizError
-
-    return BizError(args[0], args[1], args[2] if len(args) > 2 else "")

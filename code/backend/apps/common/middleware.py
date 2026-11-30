@@ -9,8 +9,7 @@ from django.conf import settings
 
 logger = logging.getLogger("apps.operation")
 
-# 需要脱敏的参数键（docs/security.html：password/token/secret/private_key/passphrase）
-MASK_KEYS = {"password", "passwd", "secret", "token", "private_key", "privatekey", "passphrase", "code"}
+from apps.common.redactor import redact_obj  # noqa: E402  统一脱敏器（PEM 块 / 敏感字段 / Bearer / URL key）
 
 TRACE_HEADER = "X-Trace-Id"
 
@@ -52,12 +51,8 @@ class TraceIdMiddleware:
 
 
 def _mask(value):
-    """params 脱敏：命中 MASK_KEYS 的字段值替换为 ***（递归 dict/list，最多 4KB）。"""
-    if isinstance(value, dict):
-        return {k: ("***" if str(k).lower() in MASK_KEYS else _mask(v)) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_mask(v) for v in value]
-    return value
+    """params 脱敏：统一走 apps.common.redactor（敏感键 → ***，PEM 私钥块 → [REDACTED PRIVATE KEY]）。"""
+    return redact_obj(value)
 
 
 class OperationLogMiddleware:

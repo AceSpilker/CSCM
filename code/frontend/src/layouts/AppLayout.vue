@@ -111,7 +111,7 @@ async function loadStatus() {
   if (!store.logged) return
   try { sys.value = await systemApi.status() } catch { /* 状态探测失败不打扰主流程 */ }
 }
-const sysOk = computed(() => !!sys.value?.redis && !!sys.value?.broker && (sys.value?.workers || 0) > 0)
+const sysOk = computed(() => !!sys.value?.mysql && !!sys.value?.redis && !!sys.value?.broker && (sys.value?.workers || 0) > 0)
 let statusTimer: number | null = null
 
 /** 侧栏「失败任务」徽标 + 铃铛红点：路由切换时刷新（失败任务数、未处理告警数） */
@@ -194,6 +194,7 @@ onBeforeUnmount(() => statusTimer && clearInterval(statusTimer))
           </div>
           <div class="ss-row"><span>Celery 队列</span><b :style="sys && !(sys.broker && sys.workers) ? 'color: var(--red-text)' : ''">{{ sys ? (sys.workers ? `${sys.workers} 个 worker 在线` : '无 worker 在线') : '—' }}</b></div>
           <div class="ss-row"><span>Beat 最近调度</span><b>{{ sys?.beatLastRun ? sys.beatLastRun.slice(5, 16) : '—' }}</b></div>
+          <div class="ss-row"><span>MySQL</span><b :style="sys && !sys.mysql ? 'color: var(--red-text)' : ''">{{ sys ? (sys.mysql ? (sys.mysqlVersion ? `已连接 · ${sys.mysqlVersion}` : '已连接') : '不可用') : '—' }}</b></div>
           <div class="ss-row"><span>Redis</span><b :style="sys && !sys.redis ? 'color: var(--red-text)' : ''">{{ sys ? (sys.redis ? '已连接' : '不可用') : '—' }}</b></div>
           <div class="ss-row"><span>Certbot</span><b :style="sys && !sys.certbotVersion ? 'color: var(--amber-text)' : ''">{{ sys ? (sys.certbotVersion ? 'v' + sys.certbotVersion : '未安装') : '—' }}</b></div>
         </div>

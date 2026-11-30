@@ -3,7 +3,11 @@
 约定：DELETE 一律逻辑删除；测试连接同步返回（modules：测试连接（同步）），
 全量检测类返回 202 + 任务号；凭证字段永不回显明文（留空表示不修改）。
 """
+import logging
+from datetime import datetime, timedelta
+
 from django.db import transaction
+from django.utils.timezone import make_aware
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
@@ -18,9 +22,10 @@ from apps.cscm.errors import err
 from apps.cscm.models import Certificate, CertificateDomain, Domain, DnsProvider, SshCredential, Server
 from apps.cscm.services import resource as res
 from apps.cscm.services.ssh import check_server
-from apps.cscm.tasks.framework import submit, task_payload
+from apps.cscm.tasks.framework import accepted, submit, task_payload
 
 DT = "%Y-%m-%d %H:%M:%S"
+logger = logging.getLogger("apps.cscm")
 
 
 class ServerViewSet(viewsets.ViewSet):
@@ -62,7 +67,7 @@ class ServerViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         return Response(ok(res.server_payload(server, counts=_related_counts([server]))))
 
     @action(detail=True, methods=["get"], url_path="related")
@@ -72,7 +77,7 @@ class ServerViewSet(viewsets.ViewSet):
 
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         domains = list(Domain.objects.filter(server_id=server.id).order_by("domain_name"))
         providers = {p.id: p for p in DnsProvider.objects.filter(id__in=[d.dns_provider_id for d in domains])}
         certs = list(Certificate.objects.filter(server_id=server.id).order_by("primary_domain"))
@@ -106,6 +111,12 @@ class ServerViewSet(viewsets.ViewSet):
         if not host:
             raise ParamInvalid(message="请先填写主机地址", errors=[{"field": "host", "msgCode": "SYS.REQUIRED"}])
         port = int(body.get("sshPort") or 22)
+        if not 1 <= port <= 65535:
+            raise ParamInvalid(message="端口须在 1～65535", errors=[{"field": "sshPort", "msgCode": "SYS.INVALID"}])
+        # SSRF 防护（docs/security.html）：只允许连接已登记 / 可登记的服务器地址，内网与回环默认拒绝
+        from apps.cscm.services.net_guard import check_outbound
+
+        check_outbound(host)
         timeout = int(_cfg("ssh.connect_timeout", "10"))
         sock = None
         try:
@@ -116,7 +127,7 @@ class ServerViewSet(viewsets.ViewSet):
             fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
             return Response(ok({"fingerprint": fp, "keyType": key.get_name(), "host": host, "port": port}))
         except Exception as e:  # noqa: BLE001
-            raise err(3002, "SERVER.UNREACHABLE", f"无法获取 Host Key：{e}")
+            raise err(1001, "SERVER.UNREACHABLE", f"无法获取 Host Key：{e}")
         finally:
             try:
                 sock and sock.close()
@@ -128,20 +139,30 @@ class ServerViewSet(viewsets.ViewSet):
         """Nginx 检测（异步 202 + 任务号）。"""
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         task = submit("NGINX_CHECK", f"Nginx 检测 {server.server_name}", params={"server_id": server.id},
                       trigger="manual", user=request.user, server_id=server.id, dedupe_keys=(("server_id", server.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no, "taskType": task.task_type}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
     @action(detail=True, methods=["post"])
     def toggle(self, request, pk=None):
         """启用 / 禁用（禁用后不向该服务器下发部署任务）。"""
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
-        server.status = "ENABLED" if server.status == "DISABLED" else "DISABLED"
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
+        from apps.cscm.views_common import require_confirm
+
+        if server.status == "ERROR":
+            # ERROR（指纹异常）只能通过"重新确认指纹"或显式确认恢复，避免一键忽略安全告警
+            require_confirm(request.data or {})
+            server.status, server.error_message = "ENABLED", ""
+            from apps.cscm.services.alerts import resolve_alerts
+
+            resolve_alerts("HOST_KEY_MISMATCH", "server", server.id)
+        else:
+            server.status = "ENABLED" if server.status == "DISABLED" else "DISABLED"
         fill_audit_user(server, request.user.id)
-        server.save(update_fields=["status", "update_by", "update_time"])
+        server.save(update_fields=["status", "error_message", "update_by", "update_time"])
         return Response(ok({"id": server.id, "status": server.status}))
 
     def create(self, request):
@@ -154,7 +175,7 @@ class ServerViewSet(viewsets.ViewSet):
         if errors:
             raise ParamInvalid(message="必填字段缺失", errors=errors)
         if Server.all_objects.filter(server_name=body["serverName"]).exists():
-            raise err(400, "SYS.DUPLICATE", "服务器名称已存在")
+            raise err(1001, "SYS.DUPLICATE", "服务器名称已存在")
         if body.get("credentialId"):
             cred = SshCredential.objects.filter(id=body["credentialId"]).first()
             if not cred:
@@ -182,10 +203,13 @@ class ServerViewSet(viewsets.ViewSet):
         server.save()
         return Response(ok(res.server_payload(server)))
 
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
+
     def update(self, request, pk=None):
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         body = request.data or {}
         for f in ("host", "sshUsername", "osType", "remark", "nginxPath", "nginxReloadMethod", "sslBasePath"):
             if f in body:
@@ -206,7 +230,22 @@ class ServerViewSet(viewsets.ViewSet):
             fp = body["hostKeyFingerprint"].strip()
             if not fp.startswith("SHA256:") and not fp.startswith("ssh-"):
                 raise ParamInvalid(message="指纹格式非法", errors=[{"field": "hostKeyFingerprint", "msgCode": "SYS.INVALID"}])
-            server.host_key_fingerprint = fp
+            if fp != server.host_key_fingerprint:
+                # 修改已登记指纹属高风险操作（docs/security.html）：confirm + 二次输入新指纹 + 审计
+                from apps.cscm.views_common import require_confirm
+
+                require_confirm(body)
+                if (body.get("fingerprintConfirm") or "").strip() != fp:
+                    raise ParamInvalid(message="请再次输入新的 Host Key 指纹以确认",
+                                       errors=[{"field": "fingerprintConfirm", "msgCode": "SYS.INVALID"}])
+                old = server.host_key_fingerprint
+                server.host_key_fingerprint = fp
+                server.status, server.error_message = "ENABLED", ""      # 人工重新确认指纹后解除 ERROR
+                from apps.cscm.services.alerts import resolve_alerts
+
+                resolve_alerts("HOST_KEY_MISMATCH", "server", server.id)
+                logger.warning("HOST KEY CHANGED server=%s id=%s by=%s old=%s new=%s", server.server_name, server.id,
+                               getattr(request.user, "username", "?"), old, fp)
         if body.get("hostKeyType"):
             server.host_key_type = body["hostKeyType"]
         fill_audit_user(server, request.user.id)
@@ -214,9 +253,13 @@ class ServerViewSet(viewsets.ViewSet):
         return Response(ok(res.server_payload(server)))
 
     def destroy(self, request, pk=None):
+        """删除服务器（高风险，docs/security.html）：二次确认 + 关联检查（3010）+ 逻辑删除。"""
+        from apps.cscm.views_common import require_confirm
+
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
+        require_confirm(request.data or {})
         res.server_delete(server, request.user.id)
         return Response(ok(None))
 
@@ -225,10 +268,10 @@ class ServerViewSet(viewsets.ViewSet):
         """测试连接（同步，docs/modules.html）：SSH 连接 + Host Key 严格校验。"""
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         result = check_server(server)
         if result.get("ssh") != "ONLINE":
-            raise err(3002, "SERVER.UNREACHABLE", result.get("error", "SSH 无法连接"),
+            raise err(1001, "SERVER.UNREACHABLE", result.get("error", "SSH 无法连接"),
                       data={"latencyMs": result.get("latencyMs")})
         return Response(ok(result))
 
@@ -237,10 +280,10 @@ class ServerViewSet(viewsets.ViewSet):
         """全量检测（异步 202 + 任务号，docs/api.html 异步接口）。"""
         server = Server.objects.filter(pk=pk).first()
         if not server:
-            raise err(3002, "SERVER.NOT_FOUND", "服务器不存在")
+            raise err(404, "SYS.NOT_FOUND", "服务器不存在")
         task = submit("SERVER_CHECK", f"服务器检测 {server.server_name}", params={"server_id": server.id},
                       trigger="manual", user=request.user, server_id=server.id, dedupe_keys=(("server_id", server.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no, "taskType": task.task_type}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
 
 class CredentialViewSet(viewsets.ViewSet):
@@ -266,7 +309,7 @@ class CredentialViewSet(viewsets.ViewSet):
         if "BEGIN" not in private_key:
             raise ParamInvalid(message="私钥需为 PEM 格式", errors=[{"field": "privateKey", "msgCode": "SYS.INVALID"}])
         if SshCredential.all_objects.filter(credential_name=name).exists():
-            raise err(400, "SYS.DUPLICATE", "凭证名称已存在")
+            raise err(1001, "SYS.DUPLICATE", "凭证名称已存在")
         keys = load_master_keys()
         kid = next(iter(keys))
         fingerprint = _public_key_fingerprint(private_key)
@@ -281,6 +324,9 @@ class CredentialViewSet(viewsets.ViewSet):
         fill_audit_user(cred, request.user.id)
         cred.save()                                  # SecretMixin：两步保存（先 INSERT 拿主键再加密 UPDATE）
         return Response(ok(res.credential_payload(cred)))
+
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
 
     def update(self, request, pk=None):
         cred = SshCredential.objects.filter(pk=pk).first()
@@ -383,7 +429,7 @@ class DomainViewSet(viewsets.ViewSet):
         if not name or not res.DOMAIN_NAME_RE.match(name):
             raise ParamInvalid(message="域名格式非法", errors=[{"field": "domainName", "msgCode": "SYS.INVALID"}])
         if Domain.all_objects.filter(domain_name=name).exists():
-            raise err(400, "SYS.DUPLICATE", "域名已存在")
+            raise err(1001, "SYS.DUPLICATE", "域名已存在")
         if not body.get("serverId") or not body.get("dnsProviderId"):
             raise ParamInvalid(message="必须选择服务器与 DNS 服务商", errors=[
                 {"field": "serverId", "msgCode": "SYS.REQUIRED"},
@@ -396,6 +442,9 @@ class DomainViewSet(viewsets.ViewSet):
         fill_audit_user(domain, request.user.id)
         domain.save()
         return Response(ok(res.domain_payload(domain)))
+
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
 
     def update(self, request, pk=None):
         domain = Domain.objects.filter(pk=pk).first()
@@ -430,7 +479,7 @@ class DomainViewSet(viewsets.ViewSet):
         task = submit("DNS_CHECK", f"DNS 解析检测 {domain.domain_name}",
                       params={"domain_id": domain.id}, trigger="manual", user=request.user,
                       domain_id=domain.id, dedupe_keys=(("domain_id", domain.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
 
 class DnsProviderViewSet(viewsets.ViewSet):
@@ -439,7 +488,31 @@ class DnsProviderViewSet(viewsets.ViewSet):
         "list": "resource:dnsProvider:view", "create": "resource:dnsProvider:create",
         "update": "resource:dnsProvider:update", "destroy": "resource:dnsProvider:delete",
         "test": "resource:dnsProvider:test", "rotate": "resource:dnsProvider:rotate",
+        "types": "resource:dnsProvider:view", "test_domain": "resource:dnsProvider:test",
     }
+
+    @action(detail=False, methods=["get"], url_path="types")
+    def types(self, request):
+        """后端适配器注册表（docs/api.html dns-providers/types/）：code、名称、策略、认证方式、所需凭证字段。"""
+        from apps.cscm.services.dns_adapters import adapters_registry
+
+        return Response(ok(adapters_registry()))
+
+    @action(detail=True, methods=["post"], url_path="test-domain")
+    def test_domain(self, request, pk=None):
+        """校验某域名是否位于该服务商的 Zone（供申请向导使用）；不匹配返回 3012 DNS.ZONE_NOT_MATCHED。"""
+        from apps.cscm.errors import DNS_ZONE_NOT_MATCHED
+        from apps.cscm.services.dns_adapters import zone_covers
+
+        p = DnsProvider.objects.filter(pk=pk).first()
+        if not p:
+            raise err(404, "SYS.NOT_FOUND", "DNS 服务商不存在")
+        domain = res.normalize_domain((request.data or {}).get("domain") or "")
+        if not domain:
+            raise ParamInvalid(message="请提供域名", errors=[{"field": "domain", "msgCode": "SYS.REQUIRED"}])
+        if not zone_covers(p.zone_name, domain):
+            raise err(*DNS_ZONE_NOT_MATCHED, data={"domain": domain, "zone": p.zone_name})
+        return Response(ok({"domain": domain, "zone": p.zone_name, "matched": True}))
 
     def list(self, request):
         items, total, page_no, page_size = paginate(request, DnsProvider.objects.all().order_by("-id"))
@@ -470,6 +543,9 @@ class DnsProviderViewSet(viewsets.ViewSet):
         p.save()
         return Response(ok(res.provider_payload(p)))
 
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
+
     def update(self, request, pk=None):
         p = DnsProvider.objects.filter(pk=pk).first()
         if not p:
@@ -493,45 +569,82 @@ class DnsProviderViewSet(viewsets.ViewSet):
         return Response(ok(res.provider_payload(p)))
 
     def destroy(self, request, pk=None):
+        """删除服务商（高风险，docs/security.html）：二次确认 + 关联域名检查（3010）+ 逻辑删除。"""
+        from apps.cscm.views_common import require_confirm
+
         p = DnsProvider.objects.filter(pk=pk).first()
         if not p:
             raise err(404, "SYS.NOT_FOUND", "DNS 服务商不存在")
+        require_confirm(request.data or {})
         res.provider_delete(p, request.user.id)
         return Response(ok(None))
 
     @action(detail=True, methods=["post"])
     def test(self, request, pk=None):
-        """测试凭证（同步）：解密验证 → 状态回写（真实 Zone 拉取在阶段 2 dns 适配器接入）。"""
+        """测试凭证（同步，docs/modules.html 四步）：解密 → 读取 Zone → 权限检查 → 创建并删除探测 TXT；失败 3011。"""
+        from apps.cscm.errors import DNS_CREDENTIAL_INVALID
+        from apps.cscm.services.dns_adapters import test_credentials
+
         p = DnsProvider.objects.filter(pk=pk).first()
         if not p:
             raise err(404, "SYS.NOT_FOUND", "DNS 服务商不存在")
         # 描述符已按 AAD 透明解密；解密失败会在读取时抛 ValueError
         try:
             payload = p.credential_ciphertext
+            cred = json_loads(payload)
         except ValueError as exc:
             res.provider_touch_status(p, "INVALID")
-            raise err(409, "PROVIDER.CREDENTIAL_INVALID", f"凭证解密失败：{exc}")
-        res.provider_touch_status(p, "VALID")
-        return Response(ok({"status": "VALID", "fields": list(json_loads(payload).keys())},
-                           "PROVIDER.CREDENTIAL_VALID"))
+            raise err(*DNS_CREDENTIAL_INVALID, message=f"凭证解密失败：{exc}",
+                      data={"steps": [{"step": "decrypt", "ok": False, "detail": "密文无法解密（可能被篡改或主密钥不匹配）"}]})
+        result = test_credentials(p.provider_type, cred, p.zone_name, api_base=p.api_base_url)
+        res.provider_touch_status(p, "VALID" if result["ok"] else "INVALID")
+        if not result["ok"]:
+            raise err(*DNS_CREDENTIAL_INVALID, data=result)
+        return Response(ok({"status": "VALID", "mode": result["mode"], "steps": result["steps"]}, "PROVIDER.CREDENTIAL_VALID"))
 
     @action(detail=True, methods=["post"])
     def rotate(self, request, pk=None):
-        """轮换凭证（docs：二次确认由前端完成；旧密文立即失效）。"""
+        """轮换凭证（docs/modules.html）：二次确认 → 用新凭证执行测试 → 通过才替换（旧密文作废）并记审计；失败保留旧凭证。"""
+        from apps.cscm.errors import DNS_CREDENTIAL_INVALID
+        from apps.cscm.services.dns_adapters import test_credentials
+        from apps.cscm.views_common import require_confirm
+
         p = DnsProvider.objects.filter(pk=pk).first()
         if not p:
             raise err(404, "SYS.NOT_FOUND", "DNS 服务商不存在")
-        credential = (request.data or {}).get("credential")
+        body = request.data or {}
+        credential = body.get("credential")
         if not credential:
             raise ParamInvalid(message="新凭证必填", errors=[{"field": "credential", "msgCode": "SYS.REQUIRED"}])
+        require_confirm(body)
+        result = test_credentials(p.provider_type, credential, p.zone_name, api_base=p.api_base_url)
+        if not result["ok"]:
+            # 新凭证不可用：保留旧凭证
+            raise err(*DNS_CREDENTIAL_INVALID, message="新凭证测试未通过，已保留旧凭证", data=result)
+        expires_at = None
+        if body.get("credentialExpiresAt"):
+            try:
+                day = datetime.strptime(str(body["credentialExpiresAt"])[:10], "%Y-%m-%d")
+            except ValueError as exc:
+                raise ParamInvalid(message="凭证有效期格式应为 YYYY-MM-DD", errors=[{"field": "credentialExpiresAt", "msgCode": "SYS.INVALID"}]) from exc
+            # 有效期按「当天结束」计算，避免当日 00:00 即被判为过期
+            expires_at = make_aware(day + timedelta(hours=23, minutes=59, seconds=59))
+        if expires_at and expires_at < timezone_now():
+            raise ParamInvalid(message="凭证有效期不能早于今天", errors=[{"field": "credentialExpiresAt", "msgCode": "SYS.INVALID"}])
         keys = load_master_keys()
         p.credential_ciphertext = json_dumps(credential)
         p.credential_version = next(iter(keys))
-        p.credential_status = "UNKNOWN"
+        p.credential_status = "VALID"
         p.credential_rotated_at = timezone_now()
+        p.credential_expires_at = expires_at
+        if p.status == "EXPIRED":
+            p.status = "ENABLED"   # 过期状态由凭证到期推导，轮换后恢复
+        p.last_check_time = p.credential_rotated_at
         fill_audit_user(p, request.user.id)
         p.save()
-        return Response(ok(res.provider_payload(p)))
+        logger.warning("DNS CREDENTIAL ROTATED provider=%s id=%s by=%s mode=%s", p.provider_name, p.id,
+                       getattr(request.user, "username", "?"), result["mode"])
+        return Response(ok(res.provider_payload(p), "PROVIDER.CREDENTIAL_ROTATED"))
 
 
 # ------------------------------------------------------------------ 工具

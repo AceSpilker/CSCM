@@ -6,12 +6,14 @@ import PageShell from '@/components/PageShell.vue'
 import CardShell from '@/components/CardShell.vue'
 import Tabs from '@/components/Tabs.vue'
 import Ring from '@/components/Ring.vue'
+import CopyText from '@/components/CopyText.vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import { toast, confirm, taskToast, esc } from '@/components/ui/feedback'
 import { M, TTYPE, TONE_VAR, tone } from '@/components/ui/status'
 import { certApi } from '@/api/cert'
+import { download } from '@/api/request'
 import { deploymentApi } from '@/api/task'
-import { taskApi } from '@/api/task'
+import { waitForTask } from '@/composables/useTaskPolling'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +26,7 @@ async function load() {
   cert.value = c
   Object.assign(rel, r)
 }
+const TRIGGER: Record<string, string> = { manual: '手动', scheduled: '定时', hook: 'Hook', system: '系统', retry: '重试', compensate: '补偿' }
 const pend = computed(() => cert.value?.status === 'PENDING')
 const lv = computed(() => cert.value?.expiryLevel || 'PENDING')
 const lvColor = computed(() => TONE_VAR[tone('LEVEL', lv.value)] || 'var(--p)')
@@ -44,8 +47,10 @@ const checks = computed(() => {
     ['私钥匹配', pend.value ? 'wait' : 'ok', pend.value ? '—' : '一致'],
     ['线上指纹一致', !lastCheck.value || lastCheck.value.fingerprint_match == null ? 'wait' : lastCheck.value.fingerprint_match ? 'ok' : 'warn',
      !lastCheck.value || lastCheck.value.fingerprint_match == null ? '—' : lastCheck.value.fingerprint_match ? '是' : '不一致'],
-    ['HTTPS 访问', !lastCheck.value ? 'wait' : lastCheck.value.result === 'PASS' ? 'ok' : 'fail', lastCheck.value ? (lastCheck.value.httpStatus ? `HTTP ${lastCheck.value.httpStatus}` : lastCheck.value.error || '超时') : '—'],
-  ] as [string, string, string][]
+    // 第 4 项为说明：错误原因等长文本单独占一行（docs/frontend.html 状态与错误呈现：原因可见、不撑破布局）
+    ['HTTPS 访问', !lastCheck.value ? 'wait' : lastCheck.value.result === 'PASS' ? 'ok' : 'warn', lastCheck.value ? (lastCheck.value.result === 'PASS' ? `HTTP ${lastCheck.value.httpStatus}` : lastCheck.value.result === 'WARN' ? '指纹不一致' : '失败') : '—',
+     lastCheck.value && lastCheck.value.result !== 'PASS' ? (lastCheck.value.error || (lastCheck.value.result === 'WARN' ? '线上证书指纹与中央库不一致（可能经过 CDN / 代理）' : '')) : ''],
+  ] as [string, string, string, string?][]
 })
 const CHK_ICON: Record<string, string> = { ok: 'check-circle', fail: 'x-circle', warn: 'alert-triangle', wait: 'clock' }
 
@@ -55,15 +60,17 @@ const HTTPS_STEPS = ['TLS 握手（SNI）', '线上证书指纹', '与中央库�
 const prog = reactive({ visible: false, status: 'running' as 'running' | 'done' | 'fail', failAt: 0, title: '', sub: '', doneText: '', failText: '', steps: [] as string[] })
 async function trackTask(taskId: number, steps: string[], title: string, sub: string, doneText: string) {
   Object.assign(prog, { visible: true, status: 'running', failAt: 0, title, sub, doneText, failText: '', steps })
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 600))
+  try {
+    // 统一轮询（docs/frontend.html）：2s / 5s + 失败退避；弹窗关闭或 5 分钟超时则以最后状态结束
+    const t: any = await waitForTask(taskId, { cancelled: () => !prog.visible, timeoutMs: 5 * 60 * 1000 })
     if (!prog.visible) return
-    const t: any = await taskApi.detail(taskId)
-    if (t.taskStatus === 'SUCCESS') { prog.status = 'done'; prog.doneText = t.resultSummary || doneText; break }
-    if (t.taskStatus === 'FAILED' || t.taskStatus === 'CANCELLED') { prog.status = 'fail'; prog.failAt = failIndexOf(steps, t.logs, steps === CHECK_STEPS ? VERIFY_STEP_INDEX : undefined); prog.failText = t.errorMessage || '任务失败'; break }
+    if (t.taskStatus === 'SUCCESS') { prog.status = 'done'; prog.doneText = t.resultSummary || doneText }
+    else if (t.taskStatus === 'FAILED' || t.taskStatus === 'CANCELLED') { prog.status = 'fail'; prog.failAt = failIndexOf(steps, t.logs, steps === CHECK_STEPS ? VERIFY_STEP_INDEX : undefined); prog.failText = t.errorMessage || '任务失败' }
+    else if (t.taskStatus === 'SKIPPED') { prog.status = 'done'; prog.doneText = t.resultSummary || '已跳过（未到续期窗口）' }
+    else { prog.status = 'done'; prog.doneText = '任务已提交，结果稍后在任务管理中查看' }
+  } finally {
+    if (prog.visible) await load()
   }
-  if (prog.status === 'running') { prog.status = 'done'; prog.doneText = '任务已提交，结果稍后在任务管理中查看' }
-  await load()
 }
 async function deploy() {
   const c = cert.value
@@ -74,7 +81,7 @@ async function deploy() {
   })
   if (!ok) return
   const res: any = await certApi.deploy(c.id)
-  taskToast('部署', res.taskNo)
+  taskToast('部署', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 /** 手动续期：确认弹窗内含「强制续期」开关（弹窗为命令式 DOM，出现后绑定切换） */
 async function renewFlow() {
@@ -87,7 +94,7 @@ async function renewFlow() {
   if (!ok) return
   const sw = document.querySelector('.modal-wrap [data-force]') as HTMLElement | null
   const res: any = await certApi.renew(cert.value.id, !!sw?.classList.contains('on'))
-  taskToast('续期', res.taskNo)
+  taskToast('续期', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 function bindForceSwitch() {
   document.querySelectorAll('.modal-wrap .switch[data-force]').forEach((sw) => sw.addEventListener('click', () => sw.classList.toggle('on')))
@@ -118,9 +125,21 @@ async function archive() {
   router.push('/cert/certificates')
 }
 const more = reactive({ visible: false })
+const downloading = ref(false)
+/** 下载 fullchain.pem（docs/api.html certificates/{id}/download/：仅证书链，不含私钥） */
+async function downloadPem() {
+  downloading.value = true
+  try {
+    await download(certApi.downloadUrl(cert.value.id))
+    toast.success('证书已下载', `${cert.value.primaryDomain} · fullchain.pem（不含私钥）`)
+  } catch { /* 请求层已提示 */ } finally {
+    downloading.value = false
+  }
+}
 function onMore(x: string) {
   more.visible = false
   if (x === 'https') httpsCheck()
+  else if (x === 'download') downloadPem()
   else if (x === 'del') archive()
 }
 
@@ -164,12 +183,12 @@ onMounted(load)
             <div class="kv-item"><span>SAN 域名</span><b><span class="muted">{{ sanList.length ? `${sanList.length} 个（见下方）` : '无（单域名证书）' }}</span></b></div>
             <div class="kv-item"><span>颁发机构</span><b>{{ pend ? '—' : (cert.issuer || "Let's Encrypt（ISRG Root X1）") }}</b></div>
             <div class="kv-item"><span>ACME 环境</span><b>{{ pend ? 'Staging（首次建议）' : cert.acmeEnvironment === 'staging' ? 'Staging' : 'Production' }}</b></div>
-            <div class="kv-item"><span>证书序列号</span><b class="mono">{{ pend ? '—' : (cert.serialNumber || '—') }}</b></div>
-            <div class="kv-item"><span>SHA-256 指纹</span><b class="mono">{{ pend ? '—' : (cert.fingerprint || '—') }}</b></div>
+            <div class="kv-item"><span>证书序列号</span><b><CopyText v-if="!pend" :value="cert.serialNumber" :head="10" :tail="6" label="序列号" /><span v-else>—</span></b></div>
+            <div class="kv-item"><span>SHA-256 指纹</span><b><CopyText v-if="!pend" :value="cert.fingerprint" label="SHA-256 指纹" /><span v-else>—</span></b></div>
             <div class="kv-item"><span>密钥类型</span><b>{{ cert.keyType || '—' }}</b></div>
             <div class="kv-item"><span>签名算法</span><b>{{ pend ? '—' : cert.signatureAlgorithm }}</b></div>
-            <div class="kv-item"><span>生效时间</span><b class="mono">{{ cert.notBefore ? cert.notBefore + ' 08:00' : '—' }}</b></div>
-            <div class="kv-item"><span>到期时间</span><b class="mono">{{ cert.notAfter ? cert.notAfter + ' 08:00' : '—' }}</b></div>
+            <div class="kv-item"><span>生效时间</span><b class="mono">{{ cert.notBeforeTime || cert.notBefore || '—' }}</b></div>
+            <div class="kv-item"><span>到期时间</span><b class="mono">{{ cert.notAfterTime || cert.notAfter || '—' }}</b></div>
             <div class="kv-item"><span>剩余有效期</span><b>{{ days == null ? '—' : days >= 0 ? `${days} 天` : `已过期 ${-days} 天` }}</b></div>
             <div class="kv-item"><span>Certbot lineage</span><b class="mono">/etc/letsencrypt/live/{{ cert.lineageName }}</b></div>
             <div class="kv-item"><span>ACME 账户邮箱</span><b>{{ cert.acmeEmail || '—' }}</b></div>
@@ -194,7 +213,7 @@ onMounted(load)
               <tbody>
                 <tr v-for="t in rel.history" :key="t.id" class="clickable" @click="router.push(`/ops/tasks/${t.id}`)">
                   <td><span class="mono" style="font-size: 12px">{{ t.createTime }}</span></td><td>{{ TTYPE[t.taskType]?.[1] || t.taskType }}</td>
-                  <td>{{ t.triggerType === 'manual' ? '手动' : '定时' }} · {{ t.triggeredByName || '系统' }}</td><td><span class="mono">{{ t.taskNo }}</span></td>
+                  <td>{{ TRIGGER[t.triggerType as string] || '系统' }} · {{ t.triggeredByName || '系统' }}</td><td><span class="mono">{{ t.taskNo }}</span></td>
                   <td><Pill :map="M.TASK" :k="t.taskStatus" /></td><td><span class="muted" style="font-size: 12.5px">{{ t.errorMessage || (t.taskType === 'CERT_ISSUE' && t.taskStatus === 'SUCCESS' ? '签发成功，证书已入库' : t.resultSummary || '执行完成') }}</span></td>
                 </tr>
               </tbody>
@@ -271,7 +290,7 @@ server {
         </CardShell>
         <CardShell title="最近检测" icon="activity" :sub="cert.lastVerifyTime ? `上次检测 ${cert.lastVerifyTime}` : '尚未检测'">
           <div class="chk">
-            <div v-for="[k, st, meta] in checks" :key="k" class="chk-row" :class="st"><CIcon :name="CHK_ICON[st]" /><b>{{ k }}</b><span class="meta">{{ meta }}</span></div>
+            <div v-for="[k, st, meta, detail] in checks" :key="k" class="chk-row" :class="st"><CIcon :name="CHK_ICON[st]" /><b>{{ k }}</b><span class="meta">{{ meta }}</span><div v-if="detail" class="chk-detail">{{ detail }}</div></div>
           </div>
           <button class="btn btn-block" style="margin-top: 12px" type="button" @click="check"><CIcon name="shield-check" />立即检测</button>
         </CardShell>
@@ -280,6 +299,7 @@ server {
 
     <Modal v-model="more.visible" title="证书操作" :sub="cert.certificateName" width="w-sm">
       <div style="display: flex; flex-direction: column; gap: 8px">
+        <button v-if="!pend && $can('cert:certificate:view')" class="btn" style="justify-content: flex-start" type="button" :disabled="downloading" @click="onMore('download')"><CIcon name="download" />{{ downloading ? '正在下载…' : '下载证书（fullchain.pem）' }}</button>
         <button class="btn" style="justify-content: flex-start" type="button" @click="onMore('https')"><CIcon name="gauge" />HTTPS 连通性检测</button>
         <button class="btn" style="justify-content: flex-start" type="button" @click="toggleAuto('autoDeploy')"><CIcon name="edit" />{{ cert.autoDeploy ? '禁用自动部署' : '启用自动部署' }}</button>
         <a class="btn" style="justify-content: flex-start" @click="(more.visible = false), router.push('/log/operations')"><CIcon name="file-text" />查看操作日志</a>
@@ -294,7 +314,7 @@ server {
       <div v-if="drawer.d" class="kv">
         <div class="kv-item"><span>版本</span><b class="mono">releases/{{ drawer.d.version }}</b></div>
         <div class="kv-item"><span>上一版本</span><b class="mono">{{ drawer.d.prevVersion ? 'releases/' + drawer.d.prevVersion : '—（首次部署）' }}</b></div>
-        <div class="kv-item"><span>SHA-256 校验值</span><b class="mono">{{ drawer.d.checksum }}</b></div>
+        <div class="kv-item"><span>SHA-256 校验值</span><b><CopyText :value="drawer.d.checksum" label="校验值" /></b></div>
         <div class="kv-item"><span>触发方式</span><b>{{ drawer.d.triggeredBy || '系统' }}</b></div>
       </div>
       <template #foot><button class="btn" type="button" @click="drawer.visible = false">关闭</button></template>

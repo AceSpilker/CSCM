@@ -116,7 +116,7 @@ onMounted(load)
           <table class="tbl">
             <thead>
               <tr>
-                <th>任务</th><th>Cron</th><th>说明</th><th>上次执行</th><th>下次执行</th><th>状态</th><th class="r"></th>
+                <th>任务</th><th>Cron</th><th class="col-xl">说明</th><th>上次执行</th><th>下次执行</th><th>状态</th><th class="r"></th>
               </tr>
             </thead>
             <tbody>
@@ -124,11 +124,11 @@ onMounted(load)
                 <td>
                   <div class="ncell">
                     <span class="ticon" :class="s.enabled ? 'bg-violet' : 'bg-gray'"><CIcon name="calendar" /></span>
-                    <div style="min-width: 0"><b style="font-size: 13px">{{ s.name }}<span v-if="s.builtin" class="tag" style="margin-left: 6px">内置</span></b><span class="sub mono ellipsis">{{ s.task }}</span></div>
+                    <div style="min-width: 0" :title="s.description"><b style="font-size: 13px">{{ s.name }}<span v-if="s.builtin" class="tag" style="margin-left: 6px">内置</span></b><span class="sub mono ellipsis">{{ s.task }}</span></div>
                   </div>
                 </td>
                 <td><span class="tag tag-mono">{{ s.cron }}</span></td>
-                <td><span class="muted" style="font-size: 12.5px">{{ s.description }}</span></td>
+                <td class="col-xl"><span class="muted" style="font-size: 12.5px">{{ s.description }}</span></td>
                 <td>
                   <span class="mono nw" style="font-size: 12.5px">{{ s.lastRunAt ? s.lastRunAt.slice(5) : '—' }}</span>
                   <div class="sub">已执行 {{ s.totalRunCount || 0 }} 次</div>

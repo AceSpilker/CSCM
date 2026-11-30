@@ -11,5 +11,6 @@ django-redis>=5.4
 django-cors-headers>=4.4
 cryptography>=45,<48
 httpx
-paramiko>=3.4          # 阶段1：SSH 传输（docs/backend.html ssh 领域服务）
+paramiko>=3.4          # SSH 传输（docs/backend.html ssh 领域服务）
+dnspython>=2.6         # DNS-01 传播等待：轮询权威 NS 上的 TXT（docs/backend.html dns）
 cryptography>=45,<48

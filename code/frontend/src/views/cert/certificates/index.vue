@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { failIndexOf, VERIFY_STEP_INDEX } from '@/components/ui/taskSteps'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Tabs, { type TabItem } from '@/components/Tabs.vue'
 import { toast, confirm, taskToast, esc } from '@/components/ui/feedback'
+import { waitForTask } from '@/composables/useTaskPolling'
 import { M, TONE_VAR, tone } from '@/components/ui/status'
 import { certApi } from '@/api/cert'
 import { serverApi } from '@/api/resource'
@@ -12,11 +14,22 @@ import { serverApi } from '@/api/resource'
 const route = useRoute()
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.server_id || query.environment || query.search || tab.value !== 'ALL'))
+function clearFilter() {
+  query.search = ''
+  query.server_id = ''
+  query.environment = ''
+  tab.value = 'ALL'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const counts = reactive<Record<string, number>>({ ALL: 0, NORMAL: 0, EXPIRING: 0, EXPIRED: 0, ERROR: 0, PENDING: 0 })
 /** 支持 ?tab=EXPIRING 等预置标签（监控页桶卡片跳转） */
 const tab = ref(String(route.query.tab || 'ALL'))
-const query = reactive({ page: 1, page_size: 10, search: '', server_id: '', environment: '' })
+const query = reactive({ page: 1, page_size: 20, search: '', server_id: '', environment: '' })
 const servers = ref<any[]>([])
 
 const tabItems = computed<TabItem[]>(() => ([
@@ -34,14 +47,20 @@ function leftPct(d: number | null): number {
   if (d == null) return 0
   return Math.max(0, Math.min(100, Math.round((d / 90) * 100)))
 }
+/** 行底色（docs/modules.html 证书列表）：剩余不足 15 天浅橙、已过期 / 严重警告 / 异常浅红，与状态标签同色 */
 const ROW_CLS: Record<string, string> = { CRITICAL: 'hl-red', EXPIRED: 'hl-red', WARN: 'hl-amber' }
-const rowCls = (c: any) => ROW_CLS[c.expiryLevel] || ''
+const rowCls = (c: any) => (c.status === 'ERROR' ? 'hl-red' : ROW_CLS[c.expiryLevel] || '')
 
 async function load() {
-  const data: any = await certApi.list({ ...query, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
+  loading.value = true
+  try {
+    const data: any = await certApi.list({ ...query, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+  } finally {
+    loading.value = false
+  }
 }
 let searchTimer: number | null = null
 watch(() => query.search, () => {
@@ -65,11 +84,11 @@ async function deploy(c: any) {
   })
   if (!ok) return
   const res: any = await certApi.deploy(c.id)
-  taskToast('部署', res.taskNo)
+  taskToast('部署', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function renew(c: any, force = false) {
   const res: any = await certApi.renew(c.id, force)
-  taskToast('续期', res.taskNo)
+  taskToast('续期', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function check(c: any) {
   const res: any = await certApi.check(c.id)
@@ -82,17 +101,17 @@ async function httpsCheck(c: any) {
 /** 以真实任务状态驱动进度弹窗 */
 async function trackTask(taskId: number, steps: string[], title: string, sub: string, doneText: string) {
   Object.assign(prog, { visible: true, status: 'running', failAt: 0, title, sub, doneText, failText: '', steps })
-  const { taskApi } = await import('@/api/task')
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 600))
+  try {
+    // 统一轮询（docs/frontend.html）：2s / 5s + 失败退避；弹窗关闭或 5 分钟超时则以最后状态结束
+    const t: any = await waitForTask(taskId, { cancelled: () => !prog.visible, timeoutMs: 5 * 60 * 1000 })
     if (!prog.visible) return
-    const t: any = await taskApi.detail(taskId)
-    if (t.taskStatus === 'SUCCESS') { prog.status = 'done'; prog.doneText = t.resultSummary || doneText; break }
-    if (t.taskStatus === 'FAILED' || t.taskStatus === 'CANCELLED') { prog.status = 'fail'; prog.failAt = failIndexOf(steps, t.logs, steps === CHECK_STEPS ? VERIFY_STEP_INDEX : undefined); prog.failText = t.errorMessage || '任务失败'; break }
-    if (t.taskStatus === 'SKIPPED') { prog.status = 'done'; prog.doneText = t.resultSummary || '已跳过（未到续期窗口）'; break }
+    if (t.taskStatus === 'SUCCESS') { prog.status = 'done'; prog.doneText = t.resultSummary || doneText }
+    else if (t.taskStatus === 'FAILED' || t.taskStatus === 'CANCELLED') { prog.status = 'fail'; prog.failAt = failIndexOf(steps, t.logs, steps === CHECK_STEPS ? VERIFY_STEP_INDEX : undefined); prog.failText = t.errorMessage || '任务失败' }
+    else if (t.taskStatus === 'SKIPPED') { prog.status = 'done'; prog.doneText = t.resultSummary || '已跳过（未到续期窗口）' }
+    else { prog.status = 'done'; prog.doneText = '任务已提交，结果稍后在任务管理中查看' }
+  } finally {
+    if (prog.visible) await load()
   }
-  if (prog.status === 'running') { prog.status = 'done'; prog.doneText = '任务已提交，结果稍后在任务管理中查看' }
-  await load()
 }
 async function toggleAuto(c: any, field: 'autoDeploy' | 'autoRenew') {
   await certApi.update(c.id, { [field]: !c[field] })
@@ -159,7 +178,7 @@ onMounted(async () => {
         </select>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr>
@@ -216,7 +235,18 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="inbox" /><div>暂无证书，点击右上角「申请证书」</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="shield-check"
+          title="暂无证书"
+          desc="通过三步向导申请第一张 Let's Encrypt 证书"
+      action-text="申请证书"
+      @action="router.push('/cert/certificates/apply')"
+      :can-action="$can('cert:certificate:issue')"
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

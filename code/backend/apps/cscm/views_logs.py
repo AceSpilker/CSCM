@@ -31,7 +31,7 @@ def _failed_step(deployment_id: int) -> str:
 RES_NAMES = {"auth": "认证登录", "users": "用户管理", "roles": "角色管理", "menus": "菜单管理", "configs": "系统配置",
              "servers": "服务器", "domains": "域名管理", "dns-providers": "DNS 服务商", "credentials": "凭据管理",
              "certificates": "证书管理", "deployments": "部署记录", "tasks": "任务管理", "schedules": "定时任务",
-             "monitor": "监控告警", "notification-channels": "通知配置", "logs": "日志审计", "profile": "个人中心"}
+             "monitor": "监控告警", "channels": "通知配置", "notification-channels": "通知配置", "logs": "日志审计", "profile": "个人中心"}
 ACT_NAMES = {"login": "登录", "logout": "退出登录", "refresh": "刷新令牌", "captcha": "获取验证码", "issue": "签发证书",
              "renew": "续期证书", "renew_all": "续期全部到期证书", "deploy": "部署证书", "rollback": "回滚部署", "retry": "重试任务",
              "retry_all": "重试全部失败任务", "cancel": "取消任务", "check": "执行检测", "verify": "校验证书", "export": "导出",

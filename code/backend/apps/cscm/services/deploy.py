@@ -39,8 +39,14 @@ STEP_CODES = ["CONNECT", "UPLOAD", "VERIFY_CHECKSUM", "CHECK_PAIR", "SET_PERMS",
 
 
 def next_deploy_no() -> str:
+    """部署编号 D-yyyyMMdd-NNNN，按日递增：取当日最大序号 + 1。"""
+    import re
+
+    from django.db.models import Max
+
     today = timezone.localdate().strftime("%Y%m%d")
-    seq = Deployment.all_objects.filter(deploy_no__startswith=f"D-{today}-").count()
+    last = Deployment.all_objects.filter(deploy_no__startswith=f"D-{today}-").aggregate(m=Max("deploy_no"))["m"]
+    seq = int(re.sub(r"\D", "", last.rsplit("-", 1)[-1]) or 0) if last else 0
     return f"D-{today}-{seq + 1:04d}"
 
 
@@ -81,7 +87,9 @@ class _Session:
 
 
 def run_deploy(task: SslTask) -> dict:
-    """执行部署（CERT_DEPLOY，docs/workflows.html 11 步）。"""
+    """执行部署（CERT_DEPLOY，docs/workflows.html 11 步）。在证书锁 + 服务器信号量 + 全局信号量保护下运行，步骤幂等。"""
+    from apps.common.locks import deploy_locks
+
     params = task.params or {}
     cert = Certificate.objects.filter(id=params.get("certificateId")).first()
     if not cert:
@@ -90,6 +98,17 @@ def run_deploy(task: SslTask) -> dict:
     if not server:
         raise ValueError("目标服务器不存在")
 
+    from contextlib import ExitStack
+
+    cert_lock, server_sem, global_sem = deploy_locks(cert.id, server.id)
+    with ExitStack() as stack:          # 任一锁被占用（LockBusy）时自动释放已获取的锁并向上抛出
+        stack.enter_context(cert_lock)
+        stack.enter_context(server_sem)
+        stack.enter_context(global_sem)
+        return _run_deploy_locked(task, cert, server)
+
+
+def _run_deploy_locked(task: SslTask, cert: Certificate, server: Server) -> dict:
     deployment = Deployment.objects.create(
         deploy_no=next_deploy_no(), certificate_id=cert.id, server_id=server.id, task_id=task.id,
         release_version=timezone.localtime().strftime("%Y%m%d%H%M%S"),
@@ -312,42 +331,64 @@ def _finish_rolled_back(deployment: Deployment, cert: Certificate, task: SslTask
 
 
 def run_rollback_task(task: SslTask) -> dict:
-    """回滚到指定历史版本（CERT_ROLLBACK，docs：回滚后 nginx -t 必须通过）。"""
+    """回滚到此版本（CERT_ROLLBACK，docs/modules.html 部署记录 / docs/api.html rollback/）。
+
+    把服务器 current 切回 params.deploymentId 对应部署记录的版本，新建一条部署记录与回滚任务；
+    回滚后 nginx -t 必须通过，否则人工介入。与部署共用证书锁，步骤幂等。
+    """
+    from apps.common.locks import Lock, LockBusy
+
     params = task.params or {}
-    deployment = Deployment.all_objects.filter(id=params.get("deploymentId")).first()
-    if not deployment:
+    target = Deployment.all_objects.filter(id=params.get("deploymentId")).first()
+    if not target:
         raise ValueError("部署记录不存在")
-    if deployment.deploy_status != "SUCCESS":
-        raise ValueError("仅成功的部署可作为回滚起点")
-    prev = deployment.prev_version
-    if not prev:
-        raise ValueError("该部署没有更早版本可回滚")
-    server = Server.objects.filter(id=deployment.server_id).first()
-    cert = Certificate.objects.filter(id=deployment.certificate_id).first()
+    if target.deploy_status != "SUCCESS":
+        raise ValueError("仅部署成功的记录可作为回滚目标")
+    target_version = params.get("targetVersion") or target.release_version
+    server = Server.objects.filter(id=target.server_id).first()
+    cert = Certificate.objects.filter(id=target.certificate_id).first()
     if not server or not cert:
         raise ValueError("服务器或证书不存在")
+    if cert.deployed_version and cert.deployed_version == target_version:
+        raise ValueError("该版本已是服务器上的当前版本，无需回滚")
 
-    session = _Session(deployment, task)
+    with Lock(f"cert:{cert.id}"):
+        return _rollback_locked(task, target, target_version, server, cert)
+
+
+def _rollback_locked(task: SslTask, target: Deployment, target_version: str, server: Server, cert: Certificate) -> dict:
+    record = Deployment.objects.create(
+        deploy_no=next_deploy_no(), certificate_id=cert.id, server_id=server.id, task_id=task.id,
+        release_version=target_version, prev_version=cert.deployed_version or "",
+        checksum_sha256=target.checksum_sha256, deploy_status="RUNNING", current_step="ROLLBACK",
+        trigger_type=task.trigger_type or "manual")
+    task.deployment_id = record.id
+    task.save(update_fields=["deployment_id", "update_time"])
+    session = _Session(record, task)
     session.start("ROLLBACK")
     client, _cred = _connect(server)
     try:
         base, domain = server.ssl_base_path.rstrip("/"), cert.primary_domain
-        ctx = dict(base=base, domain=domain, prev=prev)
-        run_command(client, _fmt(CMD_SWITCH_BACK, **ctx))
+        run_command(client, _fmt(CMD_SWITCH_BACK, base=base, domain=domain, prev=target_version))
         test_out = run_command(client, _fmt(CMD_NGINX_TEST, nginx=server.nginx_path))
-        run_command(client, _fmt(CMD_NGINX_RELOAD, nginx=server.nginx_path))
         ok = "syntax is ok" in test_out or "successful" in test_out
-        session.done("ROLLBACK", output=f"current → {prev}，nginx -t：{test_out[:80]}", ok=ok)
         if not ok:
-            raise ValueError("回滚后 nginx -t 未通过，需人工介入")
-        deployment.rollback_task_id = task.id
-        deployment.deploy_status = "ROLLED_BACK"
-        deployment.rollback_time = timezone.now()
-        deployment.save(update_fields=["rollback_task_id", "deploy_status", "rollback_time", "update_time"])
-        cert.deployed_version = prev
+            # 回滚失败：把 current 指回原版本并记录，需人工介入
+            run_command(client, _fmt(CMD_SWITCH_BACK, base=base, domain=domain, prev=record.prev_version))
+            session.done("ROLLBACK", output=f"切回 {target_version} 后 nginx -t 未通过：{test_out[:200]}", ok=False)
+            record.deploy_status, record.error_message = "FAILED", f"nginx -t 未通过：{test_out[:300]}"
+            record.save(update_fields=["deploy_status", "error_message", "update_time"])
+            raise ValueError(f"回滚后 nginx -t 未通过，已切回 {record.prev_version or '原版本'}，需人工介入")
+        run_command(client, _fmt(CMD_NGINX_RELOAD, nginx=server.nginx_path))
+        session.done("ROLLBACK", output=f"current → {target_version}，nginx -t 通过，已重载", ok=True)
+        record.deploy_status = "SUCCESS"
+        record.nginx_check_status, record.health_check_status = "PASS", "SKIPPED"
+        record.rollback_time = timezone.now()
+        record.save(update_fields=["deploy_status", "nginx_check_status", "health_check_status", "rollback_time", "update_time"])
+        cert.deployed_version, cert.deployed_checksum = target_version, target.checksum_sha256
         cert.last_deploy_time = timezone.now()
-        cert.save(update_fields=["deployed_version", "last_deploy_time", "update_time"])
-        return {"deployNo": deployment.deploy_no, "version": prev}
+        cert.save(update_fields=["deployed_version", "deployed_checksum", "last_deploy_time", "update_time"])
+        return {"deployNo": record.deploy_no, "version": target_version}
     finally:
         client.close()
 
@@ -381,24 +422,66 @@ def _combined_checksum(lineage: str) -> str:
     return f"{digest}:{lineage}"[:128]
 
 
-def health_check(host: str, domain: str, expected_fingerprint: str, connectivity_only: bool,
-                 port: int = 443, timeout: int = 8) -> tuple[bool, str]:
-    """中央服务器发起 HTTPS 探测（docs：握手成功 + HTTP<500 + 指纹一致；CDN 场景可仅连通性）。"""
+def https_probe(host: str, domain: str, expected_fingerprint: str, connectivity_only: bool,
+                port: int = 443, timeout: int = 8) -> dict:
+    """HTTPS 健康探测（docs/modules.html HTTPS 健康检查 · docs/backend.html x509 与健康检查）。
+
+    结果三级：PASS 握手成功 + HTTP < 500 + 指纹一致（链完整）；WARN 握手成功但指纹不一致（CDN / 代理终止 TLS）；
+    FAIL 连接超时 / 握手失败 / HTTP ≥ 500 / 链不完整。返回结构化字段供 ssl_health_check 落库。
+    出站地址只允许已登记的服务器地址（SSRF 策略：内网 / 回环默认拒绝，security.allow_cidrs 放行）。
+    """
+    import time
+
+    out = {"result": "FAIL", "ok": False, "detail": "", "httpStatus": None, "handshakeMs": None, "tlsOk": False,
+           "chainValid": None, "fingerprintMatch": None, "servedFingerprint": ""}
     try:
-        ctx = (ssl._create_unverified_context() if connectivity_only else ssl.create_default_context())
+        from apps.cscm.services.net_guard import check_outbound
+
+        check_outbound(host)
+    except Exception as exc:  # noqa: BLE001 SSRF 策略拒绝 / 解析失败
+        out["detail"] = f"目标地址不允许连接：{getattr(exc, 'message', '') or exc}"
+        return out
+    t0 = time.monotonic()
+    try:
+        ctx = ssl._create_unverified_context() if connectivity_only else ssl.create_default_context()
         with socket.create_connection((host, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls:
+                out["handshakeMs"] = int((time.monotonic() - t0) * 1000)
+                out["tlsOk"] = True
                 der = tls.getpeercert(binary_form=True)
-                fingerprint = "SHA256:" + hashlib.sha256(der).hexdigest()
+                fp = hashlib.sha256(der).hexdigest()
+                out["servedFingerprint"] = fp
+                out["fingerprintMatch"] = bool(expected_fingerprint) and fp == expected_fingerprint
+                try:  # Python 3.10+：读取对端发送的证书链，判断是否完整（仅叶子 → 不完整）
+                    chain = tls._sslobj.get_unverified_chain()
+                    out["chainValid"] = len(chain) > 1 if connectivity_only else True   # 严格模式由默认 context 完成链校验
+                except Exception:  # noqa: BLE001
+                    out["chainValid"] = None
                 tls.write(f"GET / HTTP/1.1\r\nHost: {domain}\r\nConnection: close\r\n\r\n".encode())
-                status_line = tls.recv(64).decode("utf-8", "replace").splitlines()[0] if connectivity_only else ""
-                code = int(status_line.split()[1]) if status_line and len(status_line.split()) > 1 else 0
+                status_line = tls.recv(64).decode("utf-8", "replace").splitlines()[0] if tls else ""
+                parts = status_line.split()
+                code = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                out["httpStatus"] = code or None
                 if connectivity_only:
-                    return (200 <= code < 500 or code == 0), f"{status_line or '握手成功'}（仅连通性模式）"
-                if fingerprint != "SHA256:" + expected_fingerprint:
-                    return False, f"线上指纹不一致（线上 {fingerprint[:20]}…）"
-                if code >= 500:
-                    return False, f"HTTP {code}"
-                return True, f"HTTP {code or 200} · 指纹一致"
-    except Exception as exc:  # noqa: BLE001
-        return False, f"连接失败：{exc}"
+                    ok = 200 <= code < 500 or code == 0
+                    out.update(result="PASS" if ok else "FAIL", ok=ok,
+                               detail=f"{status_line or '握手成功'}（仅连通性模式）")
+                elif not out["fingerprintMatch"]:
+                    out.update(result="WARN", ok=False, detail=f"线上指纹不一致（线上 {fp[:12]}…），可能经 CDN / 代理终止 TLS")
+                elif code >= 500:
+                    out.update(result="FAIL", ok=False, detail=f"HTTP {code}")
+                else:
+                    out.update(result="PASS", ok=True, detail=f"{status_line or 'HTTP 200'} · 指纹一致 · 链完整")
+    except ssl.SSLCertVerificationError as exc:
+        out.update(result="FAIL", detail=f"证书链校验失败：{exc.verify_message or exc}", chainValid=False)
+        out["handshakeMs"] = int((time.monotonic() - t0) * 1000)
+    except Exception as exc:  # noqa: BLE001 超时 / 拒绝 / 握手失败
+        out.update(result="FAIL", detail=f"连接失败：{exc}")
+    return out
+
+
+def health_check(host: str, domain: str, expected_fingerprint: str, connectivity_only: bool,
+                 port: int = 443, timeout: int = 8) -> tuple[bool, str]:
+    """兼容旧调用：返回 (是否通过, 说明)。"""
+    r = https_probe(host, domain, expected_fingerprint, connectivity_only, port=port, timeout=timeout)
+    return r["ok"], r["detail"]

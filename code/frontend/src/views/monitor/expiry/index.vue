@@ -19,8 +19,13 @@ async function load() {
 const BUCKET_COLOR: Record<string, string> = { normal: 'var(--green)', remind: 'var(--amber)', warn: 'var(--orange)', critical: 'var(--red)', expired: 'var(--rose)' }
 const RULE_LEVEL: Record<string, string> = { '> 30 天': 'NORMAL', '15–30 天': 'REMIND', '7–14 天': 'WARN', '1–6 天': 'CRITICAL', '已过期': 'EXPIRED' }
 const buckets = computed(() => (data.value?.buckets || []).map((b: any) => ({ ...b, color: BUCKET_COLOR[b.key] })))
-const attention = computed(() => data.value?.attention || [])
-const rowCls = (c: any) => (c.level === 'EXPIRED' || c.level === 'CRITICAL' ? 'hl-red' : '')
+/** 区间卡片点击 → 筛选下方「需关注的证书」（docs/modules.html：点击筛选下方列表）；再点一次取消 */
+const selected = ref<string>('')
+const others = computed(() => data.value?.others || {})
+const LEVEL_KEY: Record<string, string> = { NORMAL: 'normal', REMIND: 'remind', WARN: 'warn', CRITICAL: 'critical', EXPIRED: 'expired' }
+const attention = computed<any[]>(() => (data.value?.attention || []).filter((c: any) => !selected.value || LEVEL_KEY[c.level] === selected.value))
+const toggleBucket = (key: string) => { selected.value = selected.value === key ? '' : key }
+const rowCls = (c: any) => (c.level === 'EXPIRED' || c.level === 'CRITICAL' ? 'hl-red' : c.level === 'WARN' ? 'hl-amber' : '')
 const leftPct = (d: number | null) => (d == null ? 0 : Math.max(0, Math.min(100, Math.round((d / 90) * 100))))
 
 /** 未来 13 周到期分布（按周到期；前两周高亮） */
@@ -49,7 +54,7 @@ async function scan() {
 }
 async function renew(c: any) {
   const res: any = await certApi.renew(c.id)
-  taskToast('续期', res.taskNo)
+  taskToast('续期', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 
 onMounted(load)
@@ -63,12 +68,13 @@ onMounted(load)
     </template>
 
     <div class="grid row-cards-5">
-      <div v-for="b in buckets" :key="b.key" class="bucket" :style="{ '--bc': b.color }" @click="router.push({ path: '/cert/certificates', query: { tab: b.key === 'normal' ? 'NORMAL' : b.key === 'expired' ? 'EXPIRED' : b.key === 'critical' ? 'EXPIRING' : b.key === 'warn' ? 'EXPIRING' : 'EXPIRING' } })">
+      <div v-for="b in buckets" :key="b.key" class="bucket" :class="{ active: selected === b.key, dim: selected && selected !== b.key }" :style="{ '--bc': b.color }" role="button" tabindex="0" @click="toggleBucket(b.key)" @keydown.enter="toggleBucket(b.key)">
         <div class="bucket-head"><CIcon :name="b.key === 'normal' ? 'shield-check' : 'clock'" />{{ b.label }}</div>
         <div class="bucket-val" :style="b.key === 'normal' ? { color: 'var(--green-text)' } : {}">{{ b.count }}</div>
-        <div class="bucket-sub">{{ b.sub }}</div>
+        <div class="bucket-sub">{{ b.sub }}<template v-if="b.key !== 'normal' && b.count"> · 点击筛选</template></div>
       </div>
     </div>
+    <div v-if="others.PENDING || others.ERROR || others.NODATE" class="muted" style="margin-top: -6px; font-size: 12px">另有 <a class="link" @click="router.push({ path: '/cert/certificates', query: { tab: 'PENDING' } })">{{ others.PENDING || 0 }} 张申请中</a> · <a class="link" @click="router.push({ path: '/cert/certificates', query: { tab: 'ERROR' } })">{{ others.ERROR || 0 }} 张异常</a><template v-if="others.NODATE"> · <span style="color: var(--amber-text)">{{ others.NODATE }} 张缺少有效期（请执行检测）</span></template>，不计入到期区间</div>
 
     <div class="grid g-16">
       <CardShell title="未来 13 周到期分布" icon="clock" sub="按证书 notAfter 统计">
@@ -93,7 +99,8 @@ onMounted(load)
     </div>
 
     <section class="card">
-      <div class="card-head bordered"><div style="min-width: 0"><h3 class="card-title"><CIcon name="alert-triangle" />需关注的证书</h3><div class="card-sub">按剩余有效期升序</div></div></div>
+      <div class="card-head bordered"><div style="min-width: 0"><h3 class="card-title"><CIcon name="alert-triangle" />需关注的证书<span v-if="selected" class="tag" style="margin-left: 8px">{{ buckets.find((b: any) => b.key === selected)?.label }}<span class="link" style="margin-left: 6px" @click="selected = ''">✕</span></span></h3><div class="card-sub">按剩余有效期升序 · 共 {{ data?.attention?.length || 0 }} 张</div></div>
+        <a v-if="$can('cert:certificate:view')" class="link" style="margin-left: auto; font-size: 12.5px" @click="router.push('/cert/certificates')">全部证书 <CIcon name="arrow-right" /></a></div>
       <div class="card-body flush">
         <table v-if="attention.length" class="tbl">
           <thead><tr><th>证书</th><th>目标服务器</th><th>到期时间</th><th>级别</th><th>自动续期</th><th>上次续期结果</th><th class="r"></th></tr></thead>
@@ -109,7 +116,7 @@ onMounted(load)
             </tr>
           </tbody>
         </table>
-        <div v-else class="tbl-empty"><CIcon name="shield-check" /><div>暂无需要关注的证书</div></div>
+        <div v-else class="tbl-empty"><CIcon :name="selected ? 'filter' : 'shield-check'" /><div>{{ selected ? '该区间内暂无证书' : '暂无需要关注的证书' }}</div></div>
       </div>
     </section>
   </PageShell>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -10,22 +11,37 @@ import { systemApi } from '@/api/auth'
 
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.role || query.search || tab.value !== 'ALL'))
+function clearFilter() {
+  query.search = ''
+  query.role = ''
+  tab.value = 'ALL'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const roles = ref<any[]>([])
 const counts = reactive<Record<string, number>>({ ALL: 0, ENABLED: 0, DISABLED: 0 })
 const tab = ref('ALL')
-const query = reactive({ page: 1, page_size: 10, search: '', role: '' })
+const query = reactive({ page: 1, page_size: 20, search: '', role: '' })
 
 const tabItems = computed<TabItem[]>(() => ([
   { key: 'ALL', label: '全部' }, { key: 'ENABLED', label: '启用' }, { key: 'DISABLED', label: '已禁用' },
 ] as TabItem[]).map((t) => ({ ...t, count: counts[t.key] ?? 0 })))
 
 async function load() {
-  const data: any = await systemApi.users({ ...query, search: query.search || undefined, role: query.role || undefined, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
-  if (data.roles?.length) roles.value = data.roles
+  loading.value = true
+  try {
+    const data: any = await systemApi.users({ ...query, search: query.search || undefined, role: query.role || undefined, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+    if (data.roles?.length) roles.value = data.roles
+  } finally {
+    loading.value = false
+  }
 }
 let timer: number | null = null
 watch(() => query.search, () => {
@@ -131,7 +147,7 @@ onMounted(load)
         </select>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr><th>用户</th><th>角色</th><th class="col-md">邮箱</th><th>状态</th><th>最后登录</th><th class="col-lg">创建时间</th><th class="r"></th></tr>
@@ -160,7 +176,18 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="users" /><div>暂无用户</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="users"
+          title="暂无用户"
+          desc=""
+      action-text="新增用户"
+      @action="openCreate"
+      :can-action="$can('system:user:create')"
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

@@ -8,7 +8,7 @@ CertificateDomain → SUCCESS。全程私钥不入库（在 Certbot lineage 目�
 from django.db import transaction
 from django.utils import timezone
 
-from apps.cscm.errors import DOMAIN_TAKEN, err
+from apps.cscm.errors import DOMAIN_ALREADY_COVERED, err
 from apps.cscm.models import Certificate, CertificateDomain, DnsProvider, Domain, SslTask, Server
 from apps.cscm.services import dns as dns_svc
 from apps.cscm.services import x509 as x509_svc
@@ -121,7 +121,7 @@ def issue(task: SslTask):
                                 .filter(domain_id=locked.id)
                                 .exclude(certificate__status="ARCHIVED").exists())
                     if occupied:
-                        raise err(*DOMAIN_TAKEN, data={"domain": name})
+                        raise err(*DOMAIN_ALREADY_COVERED, data={"domain": name})
             now = timezone.now()
             display = (params.get("certificateName") or "").strip() or f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）"
             cert = Certificate(
@@ -130,6 +130,7 @@ def issue(task: SslTask):
                 server_id=server.id, acme_environment=environment,
                 issuer=meta["issuer"], serial_number=meta["serial"],
                 fingerprint_sha256=meta["fingerprint"], key_type=meta["key_type"],
+                signature_algorithm=meta.get("signature_algorithm", ""),
                 not_before=meta["not_before"], not_after=meta["not_after"],
                 status="ACTIVE", expiry_level="NORMAL",
                 acme_email=email or "",

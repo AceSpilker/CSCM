@@ -10,21 +10,24 @@ from apps.common.exceptions import BizError
 from apps.common.permissions import RbacPermission
 from apps.common.response import lt, ok
 from apps.cscm.models import Alert, Certificate, Deployment, DnsProvider, Domain, HealthCheck, SslTask, Server
-from apps.cscm.tasks.framework import submit
+from apps.cscm.tasks.framework import accepted, submit
 
 DT = "%Y-%m-%d %H:%M:%S"
 
 
-def _cert_row(c: Certificate, server=None, last_renew_status=None) -> dict:
-    days = (c.not_after.date() - timezone.localdate()).days if c.not_after else None
-    level_text = {"NORMAL": "正常", "REMIND": "提醒", "WARN": "警告", "CRITICAL": "严重警告",
-                  "EXPIRED": "已过期"}.get(c.expiry_level, c.expiry_level or "—")
+def _cert_row(c: Certificate, server=None, last_renew_status=None, level: str | None = None) -> dict:
+    """level：调用方按当前日期实时算出的级别（库内 expiry_level 由每日扫描写入，可能滞后一天）。"""
+    from apps.cscm.services.expiry import LEVEL_LABEL, remaining_days
+
+    days = remaining_days(c.not_after)
+    level = level or c.expiry_level or "NORMAL"
+    level_text = LEVEL_LABEL.get(level, level or "—")
     server = server or (Server.all_objects.filter(id=c.server_id).first() if c.server_id else None)
     return {"id": c.id, "certificateName": c.certificate_name, "primaryDomain": c.primary_domain,
             "serverId": c.server_id, "serverName": server.server_name if server else "—",
             "serverHost": f"{server.host}:{server.ssh_port}" if server else "—",
             "notAfter": lt(c.not_after).strftime("%Y-%m-%d") if c.not_after else None,
-            "days": days, "level": c.expiry_level or "NORMAL", "levelText": level_text,
+            "days": days, "level": level, "levelText": level_text,
             "autoRenew": c.auto_renew, "status": c.status, "lastRenewStatus": last_renew_status,
             "lastRenew": lt(c.last_renew_time).strftime(DT) if c.last_renew_time else None}
 
@@ -52,6 +55,8 @@ class MonitorExpiryView(viewsets.ViewSet):
         from apps.cscm.models import SslTask
 
         today = timezone.localdate()
+        from apps.cscm.services.expiry import ATTENTION, expiry_level
+
         certs = list(Certificate.objects.exclude(status="ARCHIVED").order_by("not_after"))
         servers = {x.id: x for x in Server.all_objects.filter(id__in=[c.server_id for c in certs])}
         renew_status = {}
@@ -59,14 +64,20 @@ class MonitorExpiryView(viewsets.ViewSet):
             renew_status.setdefault(t.certificate_id, t.task_status)
         buckets = {"normal": 0, "remind": 0, "warn": 0, "critical": 0, "expired": 0}
         attention = []
+        others = {"PENDING": 0, "ERROR": 0, "NODATE": 0}
         for c in certs:
-            level = c.expiry_level or _level_of(c, today)
+            if c.status == "PENDING" or c.status == "ERROR":
+                others[c.status] += 1   # 申请中 / 异常不参与到期区间统计（docs：PENDING 时级别为空）
+                continue
+            level = expiry_level(c.not_after, today)
+            if not level:
+                others["NODATE"] += 1    # ACTIVE 但尚无有效期（元数据缺失），需人工处理，不计入区间
+                continue
             buckets_key = {"NORMAL": "normal", "REMIND": "remind", "WARN": "warn",
-                           "CRITICAL": "critical", "EXPIRED": "expired"}.get(level)
-            if buckets_key:
-                buckets[buckets_key] += 1
-            if level in ("REMIND", "WARN", "CRITICAL", "EXPIRED"):
-                attention.append(_cert_row(c, servers.get(c.server_id), renew_status.get(c.id)))
+                           "CRITICAL": "critical", "EXPIRED": "expired"}[level]
+            buckets[buckets_key] += 1
+            if level in ATTENTION or level == "EXPIRED":
+                attention.append(_cert_row(c, servers.get(c.server_id), renew_status.get(c.id), level))
         scan_run = SslTask.all_objects.aggregate(t=Max("create_time"))["t"]
         return Response(ok({
             "buckets": [
@@ -80,7 +91,8 @@ class MonitorExpiryView(viewsets.ViewSet):
             "trend": _weekly_trend(certs, today),
             "rules": [["> 30 天", "正常", "不通知"], ["15–30 天", "提醒", "WARN"],
                       ["7–14 天", "警告", "WARN"], ["1–6 天", "严重警告", "CRITICAL"], ["已过期", "已过期", "CRITICAL"]],
-            "total": len(certs),
+            "total": sum(buckets.values()),
+            "others": others,
             "lastScanAt": lt(scan_run).strftime(DT) if scan_run else None,
         }))
 
@@ -94,18 +106,10 @@ class MonitorExpiryView(viewsets.ViewSet):
 
 
 def _level_of(c: Certificate, today):
-    if c.not_after is None:
-        return "NORMAL"
-    days = (c.not_after.date() - today).days
-    if days < 0:
-        return "EXPIRED"
-    if days <= 7:
-        return "CRITICAL"
-    if days <= 15:
-        return "WARN"
-    if days <= 30:
-        return "REMIND"
-    return "NORMAL"
+    """兼容旧调用：统一走 services.expiry（docs 阈值）。"""
+    from apps.cscm.services.expiry import expiry_level
+
+    return expiry_level(c.not_after, today) or "NORMAL"
 
 
 class MonitorServersView(viewsets.ViewSet):
@@ -174,6 +178,9 @@ class MonitorHttpsView(viewsets.ViewSet):
                 "httpStatus": latest.http_status if latest else None,
                 "handshakeMs": latest.handshake_ms if latest else None,
                 "fingerprintMatch": latest.fingerprint_match if latest else None,
+                "servedFingerprint": latest.served_fingerprint if latest else "",
+                "expectedFingerprint": c.fingerprint_sha256,
+                "tlsOk": latest.tls_ok if latest else None,
                 "chainValid": latest.chain_valid if latest else None,
                 "checkTime": lt(latest.check_time).strftime(DT) if latest else None,
             })
@@ -192,7 +199,7 @@ class MonitorHttpsView(viewsets.ViewSet):
     def check(self, request):
         task = submit("HTTPS_CHECK", "HTTPS 健康检查（手动）", trigger="manual", user=request.user,
                       dedupe_keys=(("certificate_id", None),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
     @action(detail=True, methods=["post"], url_path="check")
     def check_one(self, request, pk=None):
@@ -203,14 +210,14 @@ class MonitorHttpsView(viewsets.ViewSet):
         task = submit("HTTPS_CHECK", f"HTTPS 检测 {c.primary_domain}", params={"certificateId": c.id},
                       trigger="manual", user=request.user, certificate_id=c.id, server_id=c.server_id,
                       dedupe_keys=(("certificate_id", c.id),))
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+        return accepted(task)
 
 
 class MonitorAlertViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated, RbacPermission]
     rbac_permissions = {
         "list": "monitor:alert:view", "ack": "monitor:alert:ack", "silence": "monitor:alert:silence",
-        "ack_all": "monitor:alert:ack",
+        "ack_all": "monitor:alert:ack", "close": "monitor:alert:ack",
     }
 
     def list(self, request):
@@ -275,6 +282,19 @@ class MonitorAlertViewSet(viewsets.ViewSet):
         a.save(update_fields=["status", "acked_by", "acked_at", "resolved_at", "update_time"])
         return Response(ok({"id": a.id, "status": a.status}))
 
+    @action(detail=True, methods=["post"], url_path="close")
+    def close(self, request, pk=None):
+        """关闭告警（docs/api.html alerts/{id}/close/：→ 关闭，{reason}；写审计）。与「恢复」同义，均落 RESOLVED。"""
+        a = Alert.all_objects.filter(pk=pk).first()
+        if not a:
+            raise BizError(404, "SYS.NOT_FOUND", "告警不存在")
+        reason = str((request.data or {}).get("reason") or "").strip()[:200]
+        a.status, a.resolved_at = "RESOLVED", timezone.now()
+        a.acked_by = a.acked_by or getattr(request.user, "username", "")
+        a.content = (a.content or "") + (f"\n[人工关闭] {reason}" if reason else "\n[人工关闭]")
+        a.save(update_fields=["status", "resolved_at", "acked_by", "content", "update_time"])
+        return Response(ok({"id": a.id, "status": a.status}))
+
     @action(detail=True, methods=["post"])
     def silence(self, request, pk=None):
         minutes = int((request.data or {}).get("minutes") or 240)
@@ -303,8 +323,10 @@ class DashboardView(viewsets.ViewSet):
         today = timezone.localdate()
         by_level = {"NORMAL": 0, "REMIND": 0, "WARN": 0, "CRITICAL": 0, "EXPIRED": 0, "ERROR": 0, "PENDING": 0}
         expiring30 = 0
+        from apps.cscm.services.expiry import expiry_level
+
         for c in certs:
-            level = c.expiry_level or _level_of(c, today)
+            level = expiry_level(c.not_after, today) or c.expiry_level or "NORMAL"   # 实时计算，不依赖每日扫描
             if c.status == "PENDING":
                 level = "PENDING"
             elif c.status == "ERROR":
@@ -347,7 +369,7 @@ class DashboardView(viewsets.ViewSet):
                             "object": f"#{obj_id}" if obj_id else (params[:60] if params and params != "{}" else "—"),
                             "time": lt(o.create_time).strftime(DT)})
 
-        last_scan = SslTask.objects.filter(task_type__in=("CERT_RENEW", "SERVER_CHECK"), trigger_type="schedule").order_by("-id").first()
+        last_scan = SslTask.objects.filter(task_type__in=("CERT_RENEW", "SERVER_CHECK"), trigger_type="scheduled").order_by("-id").first()
         last_any_scan = SslTask.objects.filter(task_type__in=("CERT_RENEW",)).order_by("-id").first()
         return Response(ok({
             "date": today.strftime("%Y-%m-%d"),

@@ -2,6 +2,7 @@
 
 不感知 HTTP；View 只做参数校验并调用本层。关联完整性、唯一键改写都在这里。
 """
+import json
 import re
 
 from django.db import transaction
@@ -9,9 +10,20 @@ from django.utils import timezone
 
 from apps.common.response import lt
 
-from apps.cscm.errors import DOMAIN_IN_USE, PROVIDER_IN_USE, SERVER_IN_USE, err
+from apps.cscm.errors import HAS_RELATIONS, err
 from apps.cscm.models import Certificate, CertificateDomain, Deployment, Domain, DnsProvider, SshCredential, Server
 from apps.common.models import fill_audit_user
+
+
+def normalize_domain(name: str) -> str:
+    """域名归一化（docs/modules.html 域名管理）：去首尾空白与末尾点、转小写、非 ASCII 标签转 Punycode。"""
+    name = (name or "").strip().rstrip(".").lower()
+    if name.isascii():
+        return name
+    try:
+        return name.encode("idna").decode("ascii")
+    except UnicodeError:
+        return name
 
 
 def _release_unique(instance, field: str):
@@ -36,7 +48,7 @@ def server_delete(server: Server, user_id=None):
     deployments = Deployment.objects.filter(
         server_id=server.id, deploy_status__in=("PENDING", "RUNNING")).count()
     if domains or certs or deployments:
-        raise err(*SERVER_IN_USE, data={"domains": domains, "certificates": certs, "deployments": deployments})
+        raise err(*HAS_RELATIONS, data={"domains": domains, "certificates": certs, "deployments": deployments})
     with transaction.atomic():
         _release_unique(server, "server_name")
         server.mark_deleted(user_id)
@@ -77,7 +89,7 @@ def credential_payload(c: SshCredential) -> dict:
 
 def credential_delete(c: SshCredential, user_id=None):
     if Server.objects.filter(credential_id=c.id, del_flag=False).exists():
-        raise err(*SERVER_IN_USE, message="凭证已被服务器引用，无法删除")
+        raise err(*HAS_RELATIONS, message="凭证已被服务器引用，无法删除")
     with transaction.atomic():
         _release_unique(c, "credential_name")
         c.mark_deleted(user_id)
@@ -90,7 +102,7 @@ def domain_delete(domain: Domain, user_id=None):
     covered = Certificate.objects.filter(id__in=list(cert_ids),
                                          status__in=("PENDING", "ACTIVE", "ERROR")).count()
     if covered:
-        raise err(*DOMAIN_IN_USE, data={"certificates": covered})
+        raise err(*HAS_RELATIONS, message="域名已被证书覆盖，请先处理证书", data={"certificates": covered})
     with transaction.atomic():
         _release_unique(domain, "domain_name")
         domain.mark_deleted(user_id)
@@ -126,7 +138,7 @@ def domain_payload(d: Domain, server=None, provider=None, cert=None) -> dict:
 # ------------------------------------------------------------------ DNS 服务商
 def provider_delete(p: DnsProvider, user_id=None):
     if Domain.objects.filter(dns_provider_id=p.id).exists():
-        raise err(*PROVIDER_IN_USE, data={"domains": Domain.objects.filter(dns_provider_id=p.id).count()})
+        raise err(*HAS_RELATIONS, message="DNS 服务商已关联域名，无法删除", data={"domains": Domain.objects.filter(dns_provider_id=p.id).count()})
     with transaction.atomic():
         _release_unique(p, "provider_name")
         p.mark_deleted(user_id)
@@ -138,7 +150,7 @@ def provider_payload(p: DnsProvider, domain_count: int | None = None) -> dict:
         "id": p.id, "providerName": p.provider_name, "providerType": p.provider_type,
         "strategy": p.strategy, "certbotPlugin": p.certbot_plugin, "zoneName": p.zone_name,
         "authType": p.auth_type, "credentialStatus": p.credential_status,
-        "credentialMasked": "****" + (p.credential_ciphertext[-4:] if p.credential_ciphertext else ""),
+        "credentialMasked": provider_secret_masked(p),
         "credentialVersion": p.credential_version or "v1",
         "credentialExpiresAt": lt(p.credential_expires_at).strftime("%Y-%m-%d") if p.credential_expires_at else None,
         "credentialRotatedAt": lt(p.credential_rotated_at).strftime("%Y-%m-%d %H:%M:%S") if p.credential_rotated_at else None,
@@ -147,6 +159,22 @@ def provider_payload(p: DnsProvider, domain_count: int | None = None) -> dict:
         "lastCheckTime": lt(p.last_check_time).strftime("%Y-%m-%d %H:%M:%S") if p.last_check_time else None,
         "createTime": lt(p.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+def provider_secret_masked(p: DnsProvider) -> str:
+    """凭证掩码：明文主密钥字段的末 4 位（docs/security.html：只返回 secret_masked，不回显明文）。"""
+    try:
+        from apps.cscm.services.dns_adapters import ADAPTERS
+
+        cred = json.loads(p.credential_ciphertext)
+        adapter = ADAPTERS.get(p.provider_type)
+        keys = [f["key"] for f in adapter["fields"] if f.get("secret")] if adapter else []
+        value = next((str(cred[k]) for k in list(cred) if any(k.lower().replace("-", "_") == x for x in keys)), "") if keys else ""
+        if not value:
+            value = next((str(v) for v in cred.values() if isinstance(v, str) and v), "")
+        return "****" + value[-4:] if value else "—"
+    except Exception:  # noqa: BLE001 解密失败 → 掩码不可得
+        return "—"
 
 
 def provider_touch_status(p: DnsProvider, status: str):

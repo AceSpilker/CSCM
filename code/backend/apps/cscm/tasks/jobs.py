@@ -8,7 +8,10 @@ import logging
 from celery import current_app, shared_task
 from django.utils import timezone
 
+from apps.common.response import lt
 
+
+from apps.common.locks import LockBusy
 from apps.cscm.models import Server, SslTask
 from apps.cscm.services.ssh import check_server
 from apps.cscm.tasks.framework import append_log
@@ -19,26 +22,48 @@ FINAL = ("SUCCESS", "FAILED", "SKIPPED", "CANCELLED")
 
 
 def _load(task_id: int) -> SslTask:
-    task = SslTask.objects.filter(id=task_id).first()
-    if not task or task.task_status in FINAL:
+    """领取任务：仅 PENDING / QUEUED / RETRYING 可进入 RUNNING（原子更新）。
+    终态、已取消或已被其他 Worker 领取（reconcile 重投 / 重复投递）时返回 None，保证任务幂等不重复执行。"""
+    now = timezone.now()
+    claimed = SslTask.objects.filter(id=task_id, task_status__in=("PENDING", "QUEUED", "RETRYING")).update(
+        task_status="RUNNING", start_time=now, progress=0, current_step="", update_time=now)
+    if not claimed:
         return None
-    task.task_status = "RUNNING"
-    task.start_time = timezone.now()
-    task.save(update_fields=["task_status", "start_time", "update_time"])
-    return task
+    return SslTask.objects.filter(id=task_id).first()
+
+
+LOCK_MAX_WAITS = 40       # 等锁最多 40 次 × 30s ≈ 20 分钟，超过判定失败（不无限等待）
+LOCK_WAIT_SECONDS = 30
+
+
+def _defer_for_lock(task: SslTask, exc) -> None:
+    """并发锁被占用：任务回到 QUEUED 并在 30s 后重投（有上限），而不是直接失败。"""
+    from apps.common.locks import LockBusy  # noqa: F401  类型说明
+
+    waits = int((task.params or {}).get("lockWaits") or 0) + 1
+    task.params = {**(task.params or {}), "lockWaits": waits}
+    if waits >= LOCK_MAX_WAITS:
+        append_log(task.id, f"等待并发锁超时（{waits} 次）：{exc}", level="ERROR")
+        _finish(task, False, error=f"并发锁等待超时：{exc}", error_code="TASK.LOCK_TIMEOUT")
+        return
+    task.task_status = "QUEUED"
+    task.save(update_fields=["task_status", "params", "update_time"])
+    append_log(task.id, f"并发锁被占用（{exc.name}），{LOCK_WAIT_SECONDS}s 后第 {waits} 次重试", level="WARN")
+    current_app.send_task(f"cscm.tasks.jobs.{task.task_type.lower()}", args=[task.id], queue=task.queue, countdown=LOCK_WAIT_SECONDS)
 
 
 # 可重试任务 → 重投函数（失败任务不无限重试：上限见 TASK_TYPES，docs/api.html）
 RETRYABLE_JOBS = {"SERVER_CHECK": "cscm.tasks.jobs.server_check", "NGINX_CHECK": "cscm.tasks.jobs.nginx_check",
                   "CERT_DEPLOY": "cscm.tasks.jobs.cert_deploy"}
 # 不可重试错误：Host Key 指纹不符属安全问题，必须人工处理（docs/security.html 红线）
-NON_RETRYABLE_CODES = {"SERVER.HOST_KEY_MISMATCH", "SERVER.SSH_AUTH_FAILED", "SERVER.NOT_FOUND"}
+NON_RETRYABLE_CODES = {"SERVER.HOST_KEY_MISMATCH", "SSH.AUTH_FAILED", "SYS.NOT_FOUND"}
 
 
-def _finish(task: SslTask, ok: bool, summary: str = "", error: str = "", error_code: str = ""):
+def _finish(task: SslTask, ok: bool, summary: str = "", error: str = "", error_code: str = "", final_status: str | None = None):
+    """任务终态回写：ok=True → SUCCESS（或 final_status=SKIPPED）；ok=False → FAILED / RETRYING（见下）。"""
     task.end_time = timezone.now()
     task.duration_ms = int((task.end_time - task.start_time).total_seconds() * 1000) if task.start_time else None
-    task.task_status = "SUCCESS" if ok else "FAILED"
+    task.task_status = final_status if (ok and final_status in ("SUCCESS", "SKIPPED")) else ("SUCCESS" if ok else "FAILED")
     # 列为 NOT NULL DEFAULT ''：调用方传 None 时统一落为空串，避免 (1048, "Column cannot be null")
     task.result_summary = summary or ""
     task.error_message = error or ""
@@ -98,6 +123,8 @@ def _cert_deploy(task_id: int):
         result = run_deploy(task)
         _finish(task, True, summary=f"部署成功 {result['deployNo']} → v{result['version']}")
         append_log(task.id, f"部署完成：{result['deployNo']}", level="SUCCESS")
+    except LockBusy as exc:
+        _defer_for_lock(task, exc)
     except ValueError as exc:
         append_log(task.id, f"部署失败：{str(exc)[:400]}", level="ERROR")
         _finish(task, False, error=str(exc)[:800],
@@ -119,6 +146,8 @@ def _cert_rollback(task_id: int):
         append_log(task.id, "开始版本回滚", step="ROLLBACK")
         result = run_rollback_task(task)
         _finish(task, True, summary=f"已回滚 {result['deployNo']} → v{result['version']}")
+    except LockBusy as exc:
+        _defer_for_lock(task, exc)
     except Exception as exc:  # noqa: BLE001
         logger.exception("cert_rollback failed")
         append_log(task.id, f"回滚失败：{str(exc)[:400]}", level="ERROR")
@@ -142,7 +171,7 @@ def _cert_issue(task_id: int):
     except Exception as exc:  # noqa: BLE001 certbot 输出已进日志
         logger.exception("cert_issue failed")
         append_log(task.id, f"申请失败：{str(exc)[:400]}", level="ERROR")
-        code = "CERT.DOMAIN_TAKEN" if "已被覆盖" in str(exc) or "DOMAIN_TAKEN" in str(exc) else "CERT.ISSUE_FAILED"
+        code = "CERT.DOMAIN_ALREADY_COVERED" if "DOMAIN_ALREADY_COVERED" in str(exc) or "已被覆盖" in str(exc) else "CERT.ISSUE_FAILED"
         _finish(task, False, error=str(exc)[:800], error_code=code)
 
 
@@ -258,7 +287,7 @@ def _cert_verify(task_id: int):
     try:
         from apps.cscm.models import Certificate, HealthCheck
         from apps.cscm.services.certbot import lineage_dir
-        from apps.cscm.services.deploy import health_check
+        from apps.cscm.services.deploy import https_probe
         from apps.cscm.services.x509 import parse_pem
 
         cert = Certificate.objects.filter(id=task.certificate_id).first()
@@ -320,13 +349,17 @@ def _cert_verify(task_id: int):
                 except Exception as exc:  # noqa: BLE001
                     append_log(task.id, f"目标服务器指纹读取失败：{str(exc)[:120]}", level="WARN", step="REMOTE")
         host = Server.objects.filter(id=cert.server_id).values_list("host", flat=True).first()
-        ok, detail = health_check(host, cert.primary_domain, cert.fingerprint_sha256,
-                                  connectivity_only=(cert.health_check_mode == "connectivity_only")) if host else (False, "目标服务器不存在")
-        append_log(task.id, f"HTTPS 在线检测（SNI {cert.primary_domain}）：{'通过' if ok else '失败'} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
+        probe = (https_probe(host, cert.primary_domain, cert.fingerprint_sha256,
+                             connectivity_only=(cert.health_check_mode == "connectivity_only")) if host
+                 else {"ok": False, "detail": "目标服务器不存在", "result": "FAIL"})
+        ok, detail = probe["ok"], probe["detail"]
+        append_log(task.id, f"HTTPS 在线检测（SNI {cert.primary_domain}）：{'通过' if ok else probe['result']} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
         if not ok:
             problems.append(f"HTTPS 在线检测未通过：{detail}")
         HealthCheck.objects.create(certificate_id=cert.id, server_id=cert.server_id, task_id=task.id, domain_name=cert.primary_domain,
-                                   check_type="cert_verify", result="PASS" if ok else "FAIL", fingerprint_match=ok if ok else False,
+                                   check_type="cert_verify", result=probe["result"], fingerprint_match=probe["fingerprintMatch"],
+                                   http_status=probe["httpStatus"], handshake_ms=probe["handshakeMs"], tls_ok=probe["tlsOk"],
+                                   chain_valid=probe["chainValid"], served_fingerprint=probe["servedFingerprint"][:64],
                                    error_message="" if ok else detail, check_time=timezone.now())
         cert.last_verify_time = timezone.now()
         if problems:
@@ -354,7 +387,7 @@ def _https_check(task_id: int):
         return
     try:
         from apps.cscm.models import Certificate, HealthCheck, Server
-        from apps.cscm.services.deploy import health_check
+        from apps.cscm.services.deploy import https_probe
 
         certs = list(Certificate.objects.filter(status="ACTIVE").exclude(deployed_version=""))
         if task.certificate_id:
@@ -364,20 +397,27 @@ def _https_check(task_id: int):
             server = Server.objects.filter(id=cert.server_id).first()
             if not server:
                 continue
-            ok, detail = health_check(server.host, cert.primary_domain, cert.fingerprint_sha256,
-                                      connectivity_only=(cert.health_check_mode == "connectivity_only"))
-            append_log(task.id, f"{cert.primary_domain}：{'通过' if ok else '失败'} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
+            probe = https_probe(server.host, cert.primary_domain, cert.fingerprint_sha256,
+                                connectivity_only=(cert.health_check_mode == "connectivity_only"))
+            ok, detail, level = probe["ok"], probe["detail"], probe["result"]
+            append_log(task.id, f"{cert.primary_domain}：{level} · {detail}", level="INFO" if ok else ("WARN" if level == "WARN" else "ERROR"), step="HTTPS")
             HealthCheck.objects.create(certificate_id=cert.id, server_id=server.id, task_id=task.id, domain_name=cert.primary_domain,
-                                       check_type="https", result="PASS" if ok else "FAIL", fingerprint_match=ok if ok else False,
+                                       check_type="https", result=level, fingerprint_match=probe["fingerprintMatch"],
+                                       http_status=probe["httpStatus"], handshake_ms=probe["handshakeMs"], tls_ok=probe["tlsOk"],
+                                       chain_valid=probe["chainValid"], served_fingerprint=probe["servedFingerprint"][:64],
                                        error_message="" if ok else detail, check_time=timezone.now())
             if ok:
                 passed += 1
                 _resolve_alerts("HTTPS_FAILED", "certificate", cert.id)
+            elif level == "WARN":
+                # 指纹不一致但可访问：CDN / 代理场景，按警告记录，不升级为 CRITICAL 告警（docs/modules.html 三级结果）
+                failed += 1
+                _alert("HTTPS_MISMATCH", "certificate", cert.id, "WARN", f"{cert.primary_domain} 线上证书指纹不一致", detail)
             else:
                 failed += 1
                 _alert("HTTPS_FAILED", "certificate", cert.id, "CRITICAL", f"{cert.primary_domain} HTTPS 检查失败", detail)
-        _finish(task, failed == 0, summary=f"检测 {passed + failed} 个域名：{passed} 通过 · {failed} 失败",
-                error=None if failed == 0 else f"{failed} 个域名 HTTPS 检查失败", error_code=None if failed == 0 else "HTTPS_CHECK_FAILED")
+        _finish(task, failed == 0, summary=f"检测 {passed + failed} 个域名：{passed} 通过 · {failed} 警告或失败",
+                error=None if failed == 0 else f"{failed} 个域名 HTTPS 检查未通过", error_code=None if failed == 0 else "HTTPS_CHECK_FAILED")
     except Exception as exc:  # noqa: BLE001
         logger.exception("https_check failed")
         _finish(task, False, error=str(exc)[:300], error_code="SYS.INTERNAL")
@@ -417,16 +457,10 @@ def _cert_renew(task_id: int):
             _finish(task, True, final_status="SKIPPED",
                     summary="未进入续期窗口；如需立即续期请使用强制续期（受速率限制约束）")
             return
-        # 解析新证书并回写
-        meta = parse_pem((lineage_dir(cert.lineage_name) / "cert.pem").read_text())
-        cert.not_before = meta["not_before"]
-        cert.not_after = meta["not_after"]
-        cert.serial_number = meta["serial"]
-        cert.fingerprint_sha256 = meta["fingerprint"]
-        cert.last_renew_time = timezone.now()
-        cert.status = "ACTIVE"
-        cert.save(update_fields=["not_before", "not_after", "serial_number", "fingerprint_sha256",
-                                 "last_renew_time", "status", "update_time"])
+        # 解析新证书并回写（与 Deploy Hook 命令共用同一用例）
+        from apps.cscm.services.cert_ops import refresh_after_renew
+
+        meta = refresh_after_renew(cert, deploy=False)     # 部署任务由下方按 auto_deploy 创建
         append_log(task.id, f"续期成功：新到期 {meta['not_after']:%Y-%m-%d}", level="SUCCESS")
         # Deploy Hook：自动部署开关打开时创建部署任务（docs/workflows.html Deploy Hook）
         if cert.auto_deploy:
@@ -455,67 +489,15 @@ def run(cmd, on_line=None, timeout=840):
 
 
 # ============================================================ 阶段 5：监控告警任务
-def _alert(dedupe_type: str, object_type: str, object_id, level: str, title: str, content: str):
-    """按「类型:对象类型:对象ID」去重的告警（docs/database-ops.html：重复出现累加次数）。"""
-    from apps.cscm.models import Alert
-
-    dedupe = f"{dedupe_type}:{object_type}:{object_id}"
-    today = timezone.localdate().strftime("%Y%m%d")
-    now = timezone.now()
-    alert = Alert.all_objects.filter(dedupe_key=dedupe, status__in=("OPEN", "ACKNOWLEDGED")).first()
-    if alert:
-        alert.repeat_count += 1
-        alert.last_seen_at = now
-        alert.level = level
-        alert.title, alert.content = title, content
-        alert.save(update_fields=["repeat_count", "last_seen_at", "level", "title", "content", "update_time"])
-        return alert
-    seq = Alert.all_objects.filter(alert_no__startswith=f"A-{today}-").count() + 1
-    alert = Alert.objects.create(
-        alert_no=f"A-{today}-{seq:04d}", alert_type=dedupe_type, level=level,
-        title=title, content=content, object_type=object_type, object_id=object_id or 0,
-        dedupe_key=dedupe, status="OPEN", first_seen_at=now, last_seen_at=now)
-    # 首次创建即按路由规则推送（docs：重复出现只累加次数，不重复轰炸）
-    try:
-        from apps.cscm.tasks.framework import submit
-
-        submit("NOTIFICATION", f"告警通知 {alert.alert_no}",
-               params={"alertId": alert.id, "level": level,
-                       "subject": title, "body": content},
-               trigger="system")
-    except Exception:  # noqa: BLE001 通知投递失败不影响告警本身
-        pass
-    return alert
-
-
-def _resolve_alerts(dedupe_type: str, object_type: str, object_id, keep_types=("CERT_EXPIRED",)):
-    """恢复告警（docs：状态恢复后自动关闭并发送恢复通知）。"""
-    from apps.cscm.models import Alert
-
-    open_ones = Alert.all_objects.filter(
-        dedupe_key__startswith=f"{dedupe_type}:{object_type}:{object_id}",
-        status__in=("OPEN", "ACKNOWLEDGED"))
-    for a in open_ones:
-        if a.alert_type in keep_types and a.alert_type != dedupe_type:
-            continue                      # 已过期的独立告警不因级别改善而误关
-        a.status = "RESOLVED"
-        a.resolved_at = timezone.now()
-        a.save(update_fields=["status", "resolved_at", "update_time"])
+from apps.cscm.services.alerts import raise_alert as _alert      # noqa: E402  告警去重 / 静默 / 通知统一在 services.alerts
+from apps.cscm.services.alerts import resolve_alerts as _resolve_alerts  # noqa: E402
 
 
 def _expiry_level(not_after, today) -> str:
-    if not_after is None:
-        return ""
-    days = (not_after.date() - today).days
-    if days < 0:
-        return "EXPIRED"
-    if days <= 7:
-        return "CRITICAL"
-    if days <= 15:
-        return "WARN"
-    if days <= 30:
-        return "REMIND"
-    return "NORMAL"
+    """到期级别（docs/workflows.html 阈值统一在 services.expiry）。"""
+    from apps.cscm.services.expiry import expiry_level
+
+    return expiry_level(not_after, today)
 
 
 @shared_task(name="cscm.tasks.monitoring.scan_expiry")
@@ -600,7 +582,7 @@ def _renew_all():
             continue
         try:
             t = submit("CERT_RENEW", f"自动续期 {cert.primary_domain}", params={"certificateId": cert.id},
-                       trigger="schedule", user=None, certificate_id=cert.id, server_id=cert.server_id,
+                       trigger="scheduled", user=None, certificate_id=cert.id, server_id=cert.server_id,
                        dedupe_keys=(("certificate_id", cert.id),))
             dispatched.append(t.task_no)
         except Exception as exc:  # noqa: BLE001 单张去重冲突不影响其他
@@ -620,7 +602,7 @@ def _check_all_servers():
     for server in Server.objects.exclude(status="DISABLED"):
         try:
             t = submit("SERVER_CHECK", f"服务器检测 {server.server_name}", params={"server_id": server.id},
-                       trigger="schedule", server_id=server.id,
+                       trigger="scheduled", server_id=server.id,
                        dedupe_keys=(("server_id", server.id),))
             dispatched.append(t.task_no)
         except Exception as exc:  # noqa: BLE001 单台去重冲突不影响其他
@@ -667,7 +649,31 @@ def _check_dns():
     """每日 02:30 DNS 解析检测：中央服务器解析 A / CNAME 记录并与所属服务器比对。"""
     from apps.cscm.models import Domain
 
-    changed = {"ok": 0, "fail": 0}
+    changed = {"ok": 0, "fail": 0, "cred_expiring": 0, "cred_expired": 0}
+    # 凭证有效期由人工录入（docs/modules.html）：到期前 7 天提醒，过期置 EXPIRED 并停止用于申请 / 续期
+    from apps.cscm.models import DnsProvider
+
+    from django.utils import timezone as _tz
+
+    now = _tz.now()
+    for p in DnsProvider.objects.exclude(status="DISABLED"):
+        exp = p.credential_expires_at
+        if not exp:
+            continue
+        if exp <= now:
+            if p.credential_status != "EXPIRED":
+                p.credential_status = "EXPIRED"
+                p.save(update_fields=["credential_status", "update_time"])
+            changed["cred_expired"] += 1
+            _alert("DNS_CREDENTIAL_EXPIRED", "dns_provider", p.id, "CRITICAL", f"{p.provider_name} 凭证已过期",
+                   f"Zone {p.zone_name} 的 API 凭证已于 {lt(exp):%Y-%m-%d} 过期，申请与续期将失败，请立即轮换凭证")
+        elif exp <= now + _tz.timedelta(days=7):
+            changed["cred_expiring"] += 1
+            _alert("DNS_CREDENTIAL_EXPIRING", "dns_provider", p.id, "WARN", f"{p.provider_name} 凭证将在 7 天内过期",
+                   f"Zone {p.zone_name} 的 API 凭证将于 {lt(exp):%Y-%m-%d} 过期，请及时轮换")
+        else:
+            _resolve_alerts("DNS_CREDENTIAL_EXPIRED", "dns_provider", p.id)
+            _resolve_alerts("DNS_CREDENTIAL_EXPIRING", "dns_provider", p.id)
     for d in Domain.objects.exclude(status="DISABLED"):
         try:
             status, rtype, ips, note = _dns_probe(d)
@@ -752,15 +758,27 @@ def _clean_retention():
 
     from apps.cscm.models import Alert, HealthCheck, SslTask, TaskLog
 
+    from apps.cscm.models import NotificationLog
+    from apps.system.models import Config
+
+    def cfg(key, default):
+        v = Config.objects.filter(key=key).values_list("value", flat=True).first()
+        try:
+            return int(v) if v not in (None, "") else default
+        except (TypeError, ValueError):
+            return default
+
     def cut(days):
         return timezone.now() - timedelta(days=days)
 
-    c1 = TaskLog.objects.filter(create_time__lt=cut(90)).delete()[0]
-    c2 = HealthCheck.objects.filter(create_time__lt=cut(30)).delete()[0]
-    c3 = Alert.objects.filter(status="RESOLVED", create_time__lt=cut(180)).delete()[0]
+    # 保留期（docs/database-ops.html 数据保留策略）：任务日志 90 天 / 健康检查 30 天 / 已恢复告警 180 天 / 通知记录 90 天 / 成功任务 180 天
+    c1 = TaskLog.objects.filter(create_time__lt=cut(cfg("retention.task_log_days", 90))).delete()[0]
+    c2 = HealthCheck.objects.filter(create_time__lt=cut(cfg("retention.health_check_days", 30))).delete()[0]
+    c3 = Alert.objects.filter(status="RESOLVED", create_time__lt=cut(cfg("retention.alert_days", 180))).delete()[0]
     c4 = SslTask.objects.filter(task_status__in=("SUCCESS", "SKIPPED"),
-                                create_time__lt=cut(180)).delete()[0]
-    return {"task_logs": c1, "health_checks": c2, "resolved_alerts": c3, "finished_tasks": c4}
+                                create_time__lt=cut(cfg("retention.finished_task_days", 180))).delete()[0]
+    c5 = NotificationLog.objects.filter(sent_at__lt=cut(cfg("retention.notification_log_days", 90))).delete()[0]
+    return {"task_logs": c1, "health_checks": c2, "resolved_alerts": c3, "finished_tasks": c4, "notification_logs": c5}
 
 
 @shared_task(name="cscm.tasks.jobs.notification")

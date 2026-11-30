@@ -50,7 +50,22 @@ def build_issue_command(*, domains: list[str], cert_name: str, email: str, stagi
 
 
 def run(cmd: list[str], on_line=None, timeout: int = 840) -> tuple[int, str]:
-    """执行 certbot；逐行回调（已脱敏由调用方决定）；返回 (returncode, 合并输出)。"""
+    """执行 certbot；逐行回调（已脱敏由调用方决定）；返回 (returncode, 合并输出)。
+    Certbot 全局串行（docs/workflows 并发控制：cscm:lock:certbot，与 Certbot 自身锁文件兼容）。"""
+    from apps.common.locks import LockBusy, certbot_lock
+
+    lock = certbot_lock()
+    try:
+        lock.__enter__()
+    except LockBusy as exc:
+        raise ValueError(f"Certbot 正被其他任务占用（{exc.name}），请稍后重试") from exc
+    try:
+        return _run_locked(cmd, on_line, timeout)
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def _run_locked(cmd: list[str], on_line=None, timeout: int = 840) -> tuple[int, str]:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1)
     lines: list[str] = []

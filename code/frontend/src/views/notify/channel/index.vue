@@ -11,6 +11,36 @@ import { notifyApi } from '@/api/notify'
 const list = ref<any[]>([])
 const recentLogs = ref<any[]>([])
 const routing = ref<any[]>([])
+/** 路由规则草稿：level → 渠道类型集合（可编辑，保存前与已保存规则对比提示未保存） */
+const draft = reactive<Record<string, string[]>>({ CRITICAL: [], WARN: [], INFO: [] })
+const CHANNEL_TYPES = ['INAPP', 'WECOM', 'EMAIL', 'DINGTALK', 'TELEGRAM']
+const LEVELS = ['CRITICAL', 'WARN', 'INFO']
+const dirty = computed(() => LEVELS.some((l) => JSON.stringify([...(draft[l] || [])].sort()) !== JSON.stringify([...(routing.value.find((r: any) => r.level === l)?.channels || [])].sort())))
+function syncDraft() {
+  for (const l of LEVELS) draft[l] = [...(routing.value.find((r: any) => r.level === l)?.channels || [])]
+}
+function toggleChannel(level: string, type: string) {
+  const arr = draft[level] || (draft[level] = [])
+  const i = arr.indexOf(type)
+  if (i >= 0) arr.splice(i, 1)
+  else arr.push(type)
+}
+const savingRouting = ref(false)
+async function saveRouting() {
+  if (!LEVELS.some((l) => draft[l]?.length)) return toast.error('至少为一个级别配置渠道')
+  const ok = await confirm({ title: '保存告警路由规则', okText: '确认保存', icon: 'sitemap',
+    html: LEVELS.map((l) => `<div class="kv-item"><span>${({ CRITICAL: '严重', WARN: '警告', INFO: '提示' } as Record<string, string>)[l]}</span><b>${draft[l]?.length ? draft[l].map(chName).join(' + ') : '<span class="muted">不通知</span>'}</b></div>`).join('') + '<div class="mt muted" style="font-size: 12px">保存后立即生效，并记录操作日志；已被静默的同类告警不会重复推送。</div>' })
+  if (!ok) return
+  savingRouting.value = true
+  try {
+    const r: any = await notifyApi.saveRouting({ CRITICAL: draft.CRITICAL, WARN: draft.WARN, INFO: draft.INFO })
+    routing.value = r.rules || routing.value
+    syncDraft()
+    toast.success('路由规则已保存', '新的告警将按新规则推送')
+  } finally {
+    savingRouting.value = false
+  }
+}
 
 /** 渠道类型元信息（原型 CH_META）：图标 / 名称 / 品牌色 */
 const CH_META: Record<string, [string, string, string]> = {
@@ -24,6 +54,7 @@ async function load() {
   list.value = data.list
   recentLogs.value = data.recentLogs || []
   routing.value = data.routing || []
+  syncDraft()
 }
 
 const dlg = reactive({ visible: false, saving: false, id: 0, channelName: '', channelType: 'WECOM', minLevel: 'INFO', configJson: '', recipients: '', remark: '' })
@@ -104,7 +135,7 @@ const logDlg = reactive({ visible: false, row: null as any })
 const logsOf = computed(() => recentLogs.value.filter((l) => l.channelId === logDlg.row?.id))
 async function digest() {
   const r: any = await notifyApi.digest()
-  taskToast('每日告警汇总', r.taskNo)
+  taskToast('每日告警汇总', r.taskNo, r.taskId ?? r.task_id ?? r.id)
 }
 
 onMounted(load)
@@ -149,12 +180,22 @@ onMounted(load)
 
     <div class="grid g-2">
       <CardShell title="告警路由规则" icon="sitemap" sub="恢复通知：对象恢复正常时按原渠道发送一次" flush>
+        <template v-if="$can('notify:channel:manage')" #extra>
+          <button v-if="dirty" class="btn btn-xs" type="button" @click="syncDraft()">重置</button>
+          <button class="btn btn-primary btn-xs" type="button" :disabled="!dirty || savingRouting" @click="saveRouting"><CIcon name="check" />{{ savingRouting ? '保存中…' : '保存路由' }}</button>
+        </template>
         <table class="tbl">
-          <thead><tr><th>告警级别</th><th>通知渠道</th><th>静默 / 去重</th></tr></thead>
+          <thead><tr><th>告警级别</th><th>通知渠道{{ $can('notify:channel:manage') ? '（点击切换）' : '' }}</th><th>静默 / 去重</th></tr></thead>
           <tbody>
             <tr v-for="r in routing" :key="r.level">
               <td><Pill :map="M.SEV" :k="r.level" /></td>
-              <td><div class="chips" style="flex-wrap: nowrap"><span v-for="ch in r.channels" :key="ch" class="tag"><CIcon :name="CH_META[ch]?.[0] || 'bell'" :size="12" />{{ chName(ch).replace('机器人', '') }}</span><span v-if="!r.channels.length" class="muted" style="font-size: 12px">无（未配置启用渠道）</span></div></td>
+              <td>
+                <div v-if="$can('notify:channel:manage')" class="chips" style="flex-wrap: wrap">
+                  <button v-for="t in CHANNEL_TYPES" :key="t" class="tag" type="button" :class="{ 'tag-green': (draft[r.level] || []).includes(t) }" :style="{ cursor: 'pointer', opacity: (draft[r.level] || []).includes(t) ? 1 : .6 }" :title="r.activeChannels?.includes(t) ? '该渠道已启用且会被命中' : (draft[r.level] || []).includes(t) ? '已配置，但当前没有启用的此类渠道（或最低级别高于本级）' : '点击加入该级别'" @click="toggleChannel(r.level, t)"><CIcon :name="CH_META[t]?.[0] || 'bell'" :size="12" />{{ chName(t).replace('机器人', '') }}</button>
+                </div>
+                <div v-else class="chips" style="flex-wrap: nowrap"><span v-for="ch in r.channels" :key="ch" class="tag"><CIcon :name="CH_META[ch]?.[0] || 'bell'" :size="12" />{{ chName(ch).replace('机器人', '') }}</span><span v-if="!r.channels.length" class="muted" style="font-size: 12px">无（未配置启用渠道）</span></div>
+                <div class="muted" style="font-size: 11.5px; margin-top: 4px">实际命中：<template v-if="r.activeChannels?.length">{{ r.activeChannels.map(chName).join('、') }}</template><span v-else style="color: var(--amber-text)">无（请先启用对应渠道或检查其最低通知级别）</span></div>
+              </td>
               <td><span class="muted" style="font-size: 12.5px">{{ r.silence }}</span></td>
             </tr>
           </tbody>

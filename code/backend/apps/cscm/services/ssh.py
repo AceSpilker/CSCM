@@ -54,17 +54,31 @@ def _connect(server: Server) -> tuple[paramiko.SSHClient, SshCredential]:
     client.set_missing_host_key_policy(_HostKeyPolicy(server.host_key_fingerprint))
     # 按登记的 host_key_type 锁定协商算法：服务器可能同时提供 ed25519 / rsa key，
     # 若协商出未登记的那把，指纹必然对不上（docs：指纹校验必须针对确认过的那把）
-    kwargs = {}
+    # 禁用弱算法（docs/security.html：去掉 3DES / CBC / SHA1 相关套件）；按登记的 host_key_type 锁定协商算法：
+    # 服务器可能同时提供 ed25519 / rsa key，若协商出未登记的那把，指纹必然对不上
+    disabled = {
+        'ciphers': ['3des-cbc', 'aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'blowfish-cbc', 'arcfour', 'arcfour128', 'arcfour256'],
+        'macs': ['hmac-sha1', 'hmac-sha1-96', 'hmac-md5', 'hmac-md5-96'],
+        'kex': ['diffie-hellman-group1-sha1', 'diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1'],
+    }
     if server.host_key_type and 'rsa' not in server.host_key_type:
-        kwargs['disabled_algorithms'] = {'keys': ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']}
+        disabled['keys'] = ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']
     try:
         client.connect(server.host, port=server.ssh_port, username=server.ssh_username,
                        pkey=pkey, timeout=10, banner_timeout=10, auth_timeout=10,
-                       allow_agent=False, look_for_keys=False, **kwargs)
+                       allow_agent=False, look_for_keys=False, disabled_algorithms=disabled)
     except paramiko.AuthenticationException as exc:
         raise err(*SSH_AUTH_FAILED, message="SSH 认证失败：私钥或用户名不正确") from exc
+    except BizError as exc:
+        if exc.msg_code == "SERVER.HOST_KEY_MISMATCH":
+            # 红线：指纹不符即断开；服务器置 ERROR + CRITICAL 告警，直到人工重新确认指纹
+            from apps.cscm.services.alerts import mark_server_hostkey_error
+
+            actual = (exc.data or {}).get("actual", "未知")
+            mark_server_hostkey_error(server, f"登记 {server.host_key_fingerprint}，实际 {actual}")
+        raise
     except (paramiko.SSHException, socket.error, OSError) as exc:
-        raise err(3002, "SERVER.UNREACHABLE", f"SSH 连接失败：{exc}") from exc
+        raise err(1001, "SERVER.UNREACHABLE", f"SSH 连接失败：{exc}") from exc
     return client, cred
 
 

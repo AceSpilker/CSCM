@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
+import CopyText from '@/components/CopyText.vue'
 import Tabs from '@/components/Tabs.vue'
 import CardShell from '@/components/CardShell.vue'
 import { toast, confirm, taskToast } from '@/components/ui/feedback'
@@ -48,8 +49,8 @@ const CHK_ICON: Record<string, string> = { ok: 'check-circle', fail: 'x-circle',
 
 const kv = (s: any) => [
   ['SSH 地址', `${s.host}:${s.sshPort}`, 'mono'], ['SSH 用户', s.sshUsername, 'mono'],
-  ['认证方式', `私钥 · ${cred.value?.credentialName || 'deploy_' + s.serverName}`], ['私钥指纹', cred.value?.publicKeyFingerprint || '—', 'mono'],
-  ['Host Key 指纹', s.hostKeyFingerprint, 'mono'], ['操作系统', osOf(s.osType)],
+  ['认证方式', `私钥 · ${cred.value?.credentialName || 'deploy_' + s.serverName}`], ['私钥指纹', cred.value?.publicKeyFingerprint || '—', 'mono', 'copy'],
+  ['Host Key 指纹', s.hostKeyFingerprint, 'mono', 'copy'], ['操作系统', osOf(s.osType)],
   ['Nginx 路径', s.nginxPath, 'mono'], ['Nginx 版本', s.sshStatus === 'ONLINE' && s.nginxVersion ? s.nginxVersion : '—'],
   ['证书部署目录', s.sslBasePath, 'mono'], ['目录权限', s.dirPermStatus === 'OK' ? '正常' : s.dirPermStatus === 'WARN' ? '属主异常' : '未知'],
   ['磁盘使用', s.diskTotalGb ? `${s.diskUsedGb || 0}G / ${s.diskTotalGb}G（${Math.round(((s.diskUsedGb || 0) / s.diskTotalGb) * 100)}%）` : '—'], ['最近检测', s.lastCheckTime ? s.lastCheckTime.slice(0, 16) : '—'],
@@ -73,11 +74,11 @@ async function runTest() {
 }
 async function nginxCheck() {
   const res: any = await serverApi.nginxCheck(server.value.id)
-  taskToast('Nginx 检测', res.taskNo)
+  taskToast('Nginx 检测', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function fullCheck() {
   const res: any = await serverApi.check(server.value.id)
-  taskToast('服务器检测', res.taskNo)
+  taskToast('服务器检测', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function toggle() {
   const r: any = await serverApi.toggle(server.value.id)
@@ -164,7 +165,7 @@ onMounted(load)
           <!-- 概览 -->
           <template v-if="tab === 'overview'">
             <div class="kv">
-              <div v-for="[k, v, cls] in kv(server)" :key="k" class="kv-item"><span>{{ k }}</span><b :class="cls">{{ v || '—' }}</b></div>
+              <div v-for="[k, v, cls, mode] in kv(server)" :key="k" class="kv-item"><span>{{ k }}</span><b :class="cls"><CopyText v-if="mode === 'copy'" :value="v" :label="k" /><template v-else>{{ v || '—' }}</template></b></div>
             </div>
             <div style="margin-top: 18px">
               <div class="setting-title" style="margin-bottom: 8px"><CIcon name="file-text" />证书目录结构</div>

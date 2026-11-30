@@ -10,7 +10,7 @@
 <main class="doc">
 
   <h1>API 接口</h1>
-  <p class="lead">CSCM 的接口完全沿用 Prism 的接口规范（统一响应体、分页、认证、RBAC 声明），本文只列 CSCM 新增的资源与业务错误码。认证、用户、角色、菜单、字典、系统配置、定时任务管理等接口直接复用 Prism，不再重复定义。</p>
+  <p class="lead">CSCM 的接口遵循统一规范（响应体 <code>{code, msgCode, data}</code>、分页、认证、RBAC 声明），基础能力由本仓库 <code>apps/common</code> + <code>apps/system</code> 提供（独立工程，见<a href="overview.html">项目总览 · 实现说明</a>）。本文只列 CSCM 的资源与业务错误码；认证、用户、角色、菜单、系统配置等基础接口与设计阶段一致，不再重复定义。</p>
 
   <h2>通用约定</h2>
   <table>
@@ -126,7 +126,7 @@
       <tr><td><code>POST /api/v1/dns-providers/</code> · <code>GET|PATCH|DELETE /{id}/</code></td><td><code>create</code> / <code>view</code> / <code>update</code> / <code>delete</code></td><td>服务商 CRUD；<code>status</code> 启停用通过 PATCH</td></tr>
       <tr><td><code>GET /api/v1/dns-providers/types/</code></td><td><code>resource:dnsProvider:view</code></td><td>后端适配器注册表：<code>code</code>、名称、策略（官方插件 / Hook）、所需凭证字段</td></tr>
       <tr><td><code>POST /api/v1/dns-providers/{id}/test/</code></td><td><code>resource:dnsProvider:update</code></td><td>同步：读取 Zone → 创建并删除探测 TXT；失败返回 <code>3011</code></td></tr>
-      <tr><td><code>POST /api/v1/dns-providers/{id}/rotate/</code></td><td><code>resource:dnsProvider:rotate</code></td><td>同步：新凭证验证通过后原子替换，旧版本保留为 <code>version - 1</code> 便于回退；写审计日志</td></tr>
+      <tr><td><code>POST /api/v1/dns-providers/{id}/rotate/</code></td><td><code>resource:dnsProvider:rotate</code></td><td>同步：<code>{confirm: true, credential, credentialExpiresAt?}</code>；先用新凭证执行测试，通过才替换并递增 <code>credential_version</code>（旧密文作废，不可回退，需再次轮换），失败则保留旧凭证（<code>3011</code>）；写审计日志</td></tr>
       <tr><td><code>POST /api/v1/dns-providers/{id}/test-domain/</code></td><td><code>resource:dnsProvider:update</code></td><td>同步：校验某域名是否位于该账号的 Zone（<code>{domain}</code>），供证书申请向导使用</td></tr>
     </tbody>
   </table>
@@ -159,6 +159,7 @@
       <tr><td><code>GET /api/v1/deployments/</code></td><td><code>cert:deployment:view</code></td><td>过滤：<code>cert_id</code>、<code>server_id</code>、<code>deploy_status</code>、时间范围</td></tr>
       <tr><td><code>GET /api/v1/deployments/{id}/</code> · <code>/steps/</code></td><td><code>cert:deployment:view</code></td><td>详情与逐步记录（命令输出已脱敏）</td></tr>
       <tr><td><code>POST /api/v1/deployments/{id}/rollback/</code></td><td><code>cert:deployment:rollback</code></td><td>202：<code>{confirm: true, reason?}</code>，把该服务器切回上一成功版本（新建一条 CERT_ROLLBACK 任务与部署记录）</td></tr>
+      <tr><td><code>POST /api/v1/deployments/{id}/redeploy/</code></td><td><code>cert:certificate:deploy</code></td><td>202：仅 FAILED / ROLLED_BACK 的记录可用（否则 <code>3014</code>），以证书当前版本重新部署；列表 / 详情返回 <code>canRollback</code> / <code>canRedeploy</code> 供按钮判定</td></tr>
       <tr><td><code>POST /api/v1/deployments/{id}/verify/</code></td><td><code>cert:certificate:verify</code></td><td>同步：对目标服务器做一次 HTTPS 健康检查并返回结果</td></tr>
     </tbody>
   </table>
@@ -183,7 +184,7 @@
     <tbody>
       <tr><td><code>GET /api/v1/monitoring/expiry/</code></td><td><code>monitor:alert:view</code></td><td>到期监控视图：每张证书的剩余天数、级别、续期窗口、最近续期结果</td></tr>
       <tr><td><code>GET /api/v1/alerts/</code> · <code>GET /alerts/{id}/</code></td><td><code>monitor:alert:view</code></td><td>过滤：<code>alert_type</code>、<code>alert_level</code>、<code>alert_status</code>、<code>cert_id</code>、<code>server_id</code></td></tr>
-      <tr><td><code>POST /api/v1/alerts/{id}/ack/</code> · <code>/close/</code></td><td><code>monitor:alert:ack</code></td><td>确认（OPEN → ACKED）/ 关闭（→ CLOSED，<code>{reason}</code>）；写审计</td></tr>
+      <tr><td><code>POST /api/v1/alerts/{id}/ack/</code> · <code>/close/</code></td><td><code>monitor:alert:ack</code></td><td>确认（OPEN → ACKNOWLEDGED）/ 关闭（→ RESOLVED，<code>{reason}</code>，记"[人工关闭]"）；写审计</td></tr>
       <tr><td><code>GET /api/v1/health-checks/</code></td><td><code>monitor:alert:view</code></td><td>过滤：<code>check_kind</code>（https / server / nginx / dns）、<code>result</code>、<code>cert_id</code>、<code>server_id</code></td></tr>
       <tr><td><code>POST /api/v1/monitoring/run/</code></td><td><code>monitor:check:run</code></td><td>202：<code>{check: "https" | "servers" | "dns" | "expiry"}</code>，手动触发一次检测</td></tr>
     </tbody>

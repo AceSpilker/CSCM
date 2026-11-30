@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Drawer from '@/components/ui/Drawer.vue'
@@ -12,14 +13,27 @@ import { logsApi } from '@/api/logs'
 
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.search))
+function clearFilter() {
+  query.search = ''
+  query.page = 1
+  load()
+}
 const total = ref(0)
-const query = reactive({ page: 1, page_size: 10, search: '' })
+const query = reactive({ page: 1, page_size: 20, search: '' })
 const drawer = reactive({ visible: false, loading: false, task: null as any, logs: [] as any[], steps: [] as StepRow[] })
 
 async function load() {
-  const data: any = await logsApi.tasks(query)
-  list.value = data.list
-  total.value = data.total
+  loading.value = true
+  try {
+    const data: any = await logsApi.tasks(query)
+    list.value = data.list
+    total.value = data.total
+  } finally {
+    loading.value = false
+  }
 }
 let timer: number | null = null
 watch(() => query.search, () => {
@@ -47,7 +61,7 @@ async function openLogs(row: any) {
   }
 }
 
-const TRIGGER = (t: any) => (t?.triggerType === 'manual' ? '手动' : t?.triggerType === 'schedule' ? '定时' : '系统')
+const TRIGGER = (t: any) => ({ manual: '手动', scheduled: '定时', hook: 'Hook', system: '系统', retry: '重试', compensate: '补偿' } as Record<string, string>)[t?.triggerType] || '系统'
 const duration = computed(() => {
   const t = drawer.task
   if (!t) return '—'
@@ -80,7 +94,7 @@ onMounted(load)
         </div>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr><th>任务</th><th>类型</th><th>日志行数</th><th>最后一条</th><th>状态</th><th class="r"></th></tr>
@@ -100,7 +114,15 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="terminal" /><div>暂无任务日志</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="terminal"
+          title="暂无任务日志"
+          desc=""
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

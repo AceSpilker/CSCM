@@ -62,7 +62,7 @@ const donutOption = computed(() => ({
 const diskPct = (s: any) => (s.diskTotalGb ? Math.round(((s.diskUsedGb || 0) / s.diskTotalGb) * 100) : 0)
 async function retry(t: any) {
   const res: any = await taskApi.retry(t.id)
-  taskToast('重试', res.taskNo || t.taskNo)
+  taskToast('重试', res.taskNo || t.taskNo, res.taskId ?? res.task_id ?? res.id)
   await load()
 }
 async function load() {
@@ -151,6 +151,7 @@ onMounted(load)
         </div>
         <div class="chart-legend"><span class="legend-item"><i style="background: linear-gradient(180deg, #8b6cff, #3d63f5)" />成功 <b>{{ okTasks }}</b></span><span class="legend-item"><i style="background: #f9736b" />失败 <b>{{ badTasks }}</b></span><span class="legend-item" style="margin-left: auto">成功率 <b style="color: var(--green-text)">{{ taskRate }}%</b></span></div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--t2)">
+          <span class="tag" style="height: 22px"><span class="dot pulse" :style="{ width: '6px', height: '6px', background: d?.status?.mysql ? 'var(--green)' : 'var(--red)' }" />{{ d?.status?.mysql ? `MySQL 已连接${d.status.mysqlVersion ? ' · ' + d.status.mysqlVersion : ''}` : 'MySQL 不可用' }}</span>
           <span class="tag" style="height: 22px"><span class="dot pulse" :style="{ width: '6px', height: '6px', background: d?.status?.redis ? 'var(--green)' : 'var(--red)' }" />{{ d?.status?.redis ? 'Redis 已连接' : 'Redis 不可用' }}</span>
           <span class="tag" style="height: 22px"><span class="dot pulse" :style="{ width: '6px', height: '6px', background: d?.status?.workers ? 'var(--green)' : 'var(--red)' }" />Celery {{ d?.status?.workers ? `${d.status.workers} 个 worker 在线` : '无 worker 在线' }}</span>
           <span class="tag" style="height: 22px"><span class="dot pulse" :style="{ width: '6px', height: '6px', background: d?.status?.beatLastRun ? 'var(--green)' : 'var(--amber)' }" />Beat {{ d?.status?.beatLastRun ? '运行中' : '待调度' }}</span>

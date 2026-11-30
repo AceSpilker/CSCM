@@ -80,10 +80,43 @@ def send_to_channel(channel: NotificationChannel, subject: str, body: str) -> st
     return sender(decrypt_config(channel), subject, body)
 
 
+ROUTING_KEYS = {"CRITICAL": "notify.routing.critical", "WARN": "notify.routing.warn", "INFO": "notify.routing.info"}
+ROUTING_DEFAULTS = {"CRITICAL": ["INAPP", "WECOM", "EMAIL"], "WARN": ["INAPP", "WECOM"], "INFO": ["INAPP"]}
+
+
+def routing_rules() -> dict:
+    """告警级别 → 渠道类型列表（docs/modules.html：严重 → 站内 + 企业微信 + 邮件；警告 → 站内 + 企业微信；提示 → 仅站内）。
+    可在通知配置页整体修改，持久化到 sys_config 的 notify.routing.* 键。"""
+    from apps.system.models import Config
+
+    out = {}
+    for level, key in ROUTING_KEYS.items():
+        raw = Config.objects.filter(key=key).values_list("value", flat=True).first()
+        out[level] = [x.strip().upper() for x in (raw or "").split(",") if x.strip()] or list(ROUTING_DEFAULTS[level])
+    return out
+
+
+def save_routing(rules: dict) -> dict:
+    from apps.system.models import Config
+
+    for level, key in ROUTING_KEYS.items():
+        types = [str(x).strip().upper() for x in (rules.get(level) or []) if str(x).strip()]
+        types = [t for t in types if t in ("EMAIL", "WECOM", "DINGTALK", "TELEGRAM", "INAPP")]
+        cfg, created = Config.objects.get_or_create(key=key, defaults={"name": f"告警路由 · {level}", "value": "", "is_builtin": True})
+        if created or not cfg.is_builtin:
+            cfg.is_builtin = True
+        cfg.value = ",".join(types)
+        cfg.save(update_fields=["value", "is_builtin", "update_time"])
+    return routing_rules()
+
+
 def notify_channels(*, level: str, subject: str, body: str, alert_id=None) -> dict:
-    """按 min_level 路由全部启用渠道：INFO < WARN < CRITICAL（docs/modules.html 路由规则）。"""
+    """按路由规则（级别 → 渠道类型）与渠道 min_level 路由全部启用渠道：INFO < WARN < CRITICAL。"""
     results = []
+    allowed_types = set(routing_rules().get(level, ROUTING_DEFAULTS["INFO"]))
     for channel in NotificationChannel.objects.filter(enabled=True):
+        if channel.channel_type not in allowed_types:
+            continue
         if LEVEL_ORDER.get(level, 0) < LEVEL_ORDER.get(channel.min_level, 0):
             continue
         status, detail = "SUCCESS", ""

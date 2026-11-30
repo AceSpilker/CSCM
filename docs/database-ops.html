@@ -29,6 +29,7 @@
       <tr><td>params</td><td>JSON</td><td>—</td><td>任务参数快照（已脱敏），用于人工重试时重新投递</td></tr>
       <tr><td>retry_count · max_retry</td><td>INT</td><td>默认 0 · 默认 3</td><td>已重试次数 / 上限</td></tr>
       <tr><td>next_retry_at</td><td>DATETIME</td><td>NULL</td><td>RETRYING 状态下的下次执行时间</td></tr>
+      <tr><td>retry_of_id</td><td>BIGINT</td><td>NULL</td><td>人工重试来源任务：人工重试不修改原任务，而是新建一条 PENDING 任务并记录来源（docs/workflows 任务状态机）</td></tr>
       <tr><td>progress · current_step</td><td>INT · VARCHAR(64)</td><td>—</td><td>进度百分比与当前步骤，供前端轮询</td></tr>
       <tr><td>start_time · end_time · duration_ms</td><td>DATETIME · DATETIME · INT</td><td>—</td><td>执行时间与耗时</td></tr>
       <tr><td>result_summary</td><td>TEXT</td><td>NULL</td><td>结果摘要，如"签发成功，2027-02-08 到期"</td></tr>
@@ -69,6 +70,7 @@
       <tr><td>first_seen_at · last_seen_at</td><td>DATETIME</td><td>—</td><td>首次 / 最近发生时间</td></tr>
       <tr><td>acked_by · acked_at · resolved_at</td><td>VARCHAR(64) · DATETIME · DATETIME</td><td>NULL</td><td>确认人、确认时间、恢复时间</td></tr>
       <tr><td>channels_json</td><td>JSON</td><td>—</td><td>已推送的渠道列表</td></tr>
+      <tr><td>silenced_until</td><td>DATETIME</td><td>NULL</td><td>静默截止时间：同类告警在窗口内只累加 repeat_count，不再推送（CRITICAL 1 小时 / WARN 4 小时，取 <code>alert.silence.*_minutes</code>）</td></tr>
       <tr><td colspan="4">+ 六个基础字段（每表必备）：<code>id</code> 自增主键 · <code>del_flag</code> 逻辑删除 · <code>create_by</code> 创建人 · <code>create_time</code> 创建时间 · <code>update_by</code> 更新人 · <code>update_time</code> 更新时间</td></tr>
     </tbody>
   </table>

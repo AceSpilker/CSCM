@@ -221,7 +221,7 @@ class UserViewSet(viewsets.ViewSet):
         if not username:
             raise ParamInvalid(errors=[{"field": "username", "msgCode": "SYS.REQUIRED", "msg": "用户名必填"}])
         if User.all_objects.filter(username=username).exists():
-            raise BizError(400, "SYS.DUPLICATE", "用户名已存在")
+            raise BizError(1001, "SYS.DUPLICATE", "用户名已存在")
         with transaction.atomic():
             u = User(username=username, nickname=body.get("nickname", ""), email=body.get("email", ""),
                      phone=body.get("phone", ""), is_staff=True)
@@ -231,13 +231,16 @@ class UserViewSet(viewsets.ViewSet):
             self._set_roles(u, body.get("roles", []))
         return Response(ok(user_payload(u)), status=200)
 
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
+
     def update(self, request, pk=None):
         u = User.objects.filter(pk=pk).first()
         if not u:
             raise BizError(404, "SYS.NOT_FOUND", "用户不存在")
         body = request.data or {}
         if "status" in body and not body["status"] and u.id == request.user.id:
-            raise BizError(400, "SYS.FORBIDDEN", "不能禁用当前登录账号")
+            raise BizError(1001, "SYS.FORBIDDEN", "不能禁用当前登录账号")
         for f in ("nickname", "email", "phone"):
             if f in body:
                 setattr(u, f, body[f])
@@ -247,10 +250,15 @@ class UserViewSet(viewsets.ViewSet):
             if len(body["password"]) < 8:
                 raise ParamInvalid(errors=[{"field": "password", "msgCode": "SYS.MIN_LENGTH", "msg": "密码至少 8 位"}])
             u.set_password(body["password"])
+        kick = bool(body.get("password")) or ("status" in body and not body["status"])
         fill_audit_user(u, request.user.id)
         u.save()
         if "roles" in body:
             self._set_roles(u, body["roles"])
+        if kick:
+            from apps.system.auth import invalidate_sessions
+
+            invalidate_sessions(u)      # 改密 / 禁用后旧会话立即失效
         return Response(ok(user_payload(u)))
 
     def destroy(self, request, pk=None):
@@ -258,7 +266,7 @@ class UserViewSet(viewsets.ViewSet):
         if not u:
             raise BizError(404, "SYS.NOT_FOUND", "用户不存在")
         if u.is_superuser or u.id == request.user.id:
-            raise BizError(400, "SYS.FORBIDDEN", "超级管理员不可删除" if u.is_superuser else "不能删除当前登录账号")
+            raise BizError(1001, "SYS.FORBIDDEN", "超级管理员不可删除" if u.is_superuser else "不能删除当前登录账号")
         u.username = f"{u.username}__del__{u.id}"    # 释放唯一键（docs/database.html）
         u.mark_deleted(request.user.id)
         u.save(update_fields=["username"])
@@ -272,9 +280,12 @@ class UserViewSet(viewsets.ViewSet):
         new = request.data.get("password") or self._init_password()
         if len(new) < 8:
             raise ParamInvalid(errors=[{"field": "password", "msgCode": "SYS.MIN_LENGTH", "msg": "密码至少 8 位"}])
+        from apps.system.auth import invalidate_sessions
+
         u.set_password(new)
         fill_audit_user(u, request.user.id)
         u.save(update_fields=["password"])
+        invalidate_sessions(u)          # 旧会话全部失效
         return Response(ok({"password": new}))
 
     def _set_roles(self, u, role_ids):
@@ -319,6 +330,9 @@ class RoleViewSet(viewsets.ViewSet):
     def create(self, request):
         return Response(ok(self._save(request)))
 
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
+
     def update(self, request, pk=None):
         return Response(ok(self._save(request, pk)))
 
@@ -327,7 +341,7 @@ class RoleViewSet(viewsets.ViewSet):
         body = request.data or {}
         role = Role.objects.filter(pk=pk).first() if pk else Role()
         if pk and role.code == "super_admin":
-            raise BizError(400, "SYS.FORBIDDEN", "超级管理员始终拥有全部权限，不可修改")
+            raise BizError(1001, "SYS.FORBIDDEN", "超级管理员始终拥有全部权限，不可修改")
         role.name = body.get("name", role.name or "")
         if not role.name:
             raise ParamInvalid(errors=[{"field": "name", "msgCode": "SYS.REQUIRED", "msg": "角色名称必填"}])
@@ -336,7 +350,7 @@ class RoleViewSet(viewsets.ViewSet):
             if not role.code:
                 raise ParamInvalid(errors=[{"field": "code", "msgCode": "SYS.REQUIRED", "msg": "角色编码必填"}])
             if Role.all_objects.filter(code=role.code).exists():
-                raise BizError(400, "SYS.DUPLICATE", "角色编码已存在")
+                raise BizError(1001, "SYS.DUPLICATE", "角色编码已存在")
             role.remark = body.get("remark", "")
         else:
             if "remark" in body:
@@ -354,9 +368,9 @@ class RoleViewSet(viewsets.ViewSet):
         if not role:
             raise BizError(404, "SYS.NOT_FOUND", "角色不存在")
         if role.code == "super_admin":
-            raise BizError(400, "SYS.FORBIDDEN", "内置角色不可删除")
+            raise BizError(1001, "SYS.FORBIDDEN", "内置角色不可删除")
         if role.users.exists():
-            raise BizError(400, "SYS.IN_USE", "角色已分配用户，请先移除")
+            raise BizError(1001, "SYS.IN_USE", "角色已分配用户，请先移除")
         role.mark_deleted(request.user.id)
         return Response(ok(None))
 
@@ -395,6 +409,9 @@ class MenuViewSet(viewsets.ViewSet):
     def create(self, request):
         return Response(ok(menu_payload(self._save(request))))
 
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
+
     def update(self, request, pk=None):
         return Response(ok(menu_payload(self._save(request, pk))))
 
@@ -406,7 +423,7 @@ class MenuViewSet(viewsets.ViewSet):
                 setattr(menu, f, body.get(f) or "")
         if not pk:
             if Menu.all_objects.filter(name=body.get("name", "")).exists():
-                raise BizError(400, "SYS.DUPLICATE", "路由名已存在")
+                raise BizError(1001, "SYS.DUPLICATE", "路由名已存在")
         if "visible" in body:
             menu.visible = bool(body["visible"])
         if "order" in body:
@@ -422,7 +439,7 @@ class MenuViewSet(viewsets.ViewSet):
         if not menu:
             raise BizError(404, "SYS.NOT_FOUND", "菜单不存在")
         if menu.children.exists():
-            raise BizError(400, "SYS.IN_USE", "存在子菜单，请先删除子节点")
+            raise BizError(1001, "SYS.IN_USE", "存在子菜单，请先删除子节点")
         menu.mark_deleted(request.user.id)
         return Response(ok(None))
 
@@ -436,6 +453,9 @@ class ConfigViewSet(viewsets.ViewSet):
         data = [{"id": c.id, "key": c.key, "name": c.name, "value": c.value,
                  "isBuiltin": c.is_builtin} for c in Config.objects.all().order_by("key")]
         return Response(ok(data))
+
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)      # PATCH 与 PUT 等价（docs/api.html：PATCH 可改开关 / 备注）
 
     def update(self, request, pk=None):
         c = Config.objects.filter(pk=pk).first()
@@ -451,7 +471,7 @@ class ConfigViewSet(viewsets.ViewSet):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def system_status(request):
-    """运行状态：Redis / Broker / Celery worker / Beat 最近调度 / Certbot 版本。结果缓存 60s，避免频繁探测。"""
+    """运行状态：MySQL / Redis / Broker / Celery worker / Beat 最近调度 / Certbot 版本。结果缓存 60s，避免频繁探测。"""
     import subprocess
 
     from celery import current_app
@@ -462,7 +482,16 @@ def system_status(request):
     cached = cache.get("sys:status")
     if cached:
         return Response(ok(cached))
-    out = {"redis": False, "broker": False, "workers": 0, "beatLastRun": None, "certbotVersion": None}
+    out = {"mysql": False, "mysqlVersion": None, "redis": False, "broker": False, "workers": 0, "beatLastRun": None, "certbotVersion": None}
+    try:
+        from django.db import connection
+
+        with connection.cursor() as cur:
+            cur.execute("SELECT VERSION()")
+            out["mysqlVersion"] = (cur.fetchone()[0] or "").split("-")[0][:16] or None
+        out["mysql"] = True
+    except Exception:  # noqa: BLE001
+        out["mysql"] = False
     try:
         cache.set("sys:status:probe", "1", 5)
         out["redis"] = cache.get("sys:status:probe") == "1"
@@ -480,7 +509,7 @@ def system_status(request):
             out["workers"] = 0
     except Exception:  # noqa: BLE001
         out["broker"] = False
-    last = SslTask.objects.filter(trigger_type="schedule").order_by("-id").first()
+    last = SslTask.objects.filter(trigger_type="scheduled").order_by("-id").first()
     out["beatLastRun"] = lt(last.create_time).strftime("%Y-%m-%d %H:%M") if last else None
     try:
         res = subprocess.run(["certbot", "--version"], capture_output=True, text=True, timeout=3)

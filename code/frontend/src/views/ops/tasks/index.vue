@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Tabs, { type TabItem } from '@/components/Tabs.vue'
-import { toast, confirm, taskToast } from '@/components/ui/feedback'
+import { toast, toastLink, confirm } from '@/components/ui/feedback'
 import { M, TTYPE } from '@/components/ui/status'
 import { taskApi } from '@/api/task'
 
 const route = useRoute()
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.task_type || query.search || tab.value !== 'ALL'))
+function clearFilter() {
+  query.search = ''
+  query.task_type = ''
+  tab.value = 'ALL'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const counts = reactive<Record<string, number>>({ ALL: 0, ACTIVE: 0, SUCCESS: 0, FAILED: 0, DONE: 0 })
 /** 预置筛选（docs：/ops/tasks?status=FAILED 为「失败任务」菜单项） */
 const presetTab = () => (route.name === 'OpsFailedTask' || route.query.status === 'FAILED' ? 'FAILED' : ['ACTIVE', 'SUCCESS', 'DONE'].includes(String(route.query.status)) ? String(route.query.status) : 'ALL')
 const tab = ref(presetTab())
-const query = reactive({ page: 1, page_size: 10, search: '', task_type: '' })
+const query = reactive({ page: 1, page_size: 20, search: '', task_type: '' })
 
 const tabItems = computed<TabItem[]>(() => ([
   { key: 'ALL', label: '全部' }, { key: 'ACTIVE', label: '等待 / 执行中' }, { key: 'SUCCESS', label: '成功' },
@@ -23,10 +34,15 @@ const tabItems = computed<TabItem[]>(() => ([
 ] as TabItem[]).map((t) => ({ ...t, count: counts[t.key] ?? 0 })))
 
 async function load() {
-  const data: any = await taskApi.list({ ...query, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
+  loading.value = true
+  try {
+    const data: any = await taskApi.list({ ...query, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+  } finally {
+    loading.value = false
+  }
 }
 let searchTimer: number | null = null
 watch(() => query.search, () => {
@@ -40,22 +56,25 @@ watch(() => route.fullPath, () => { const t = presetTab(); if (t !== tab.value) 
 const duration = (t: any) => (t.durationMs != null ? (t.durationMs < 1000 ? `${t.durationMs} ms` : `${Math.round(t.durationMs / 1000)} 秒`) : '—')
 const FINAL = ['SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED']
 
+const TRIGGER: Record<string, string> = { manual: '手动', scheduled: '定时', hook: 'Hook', system: '系统', retry: '重试', compensate: '补偿' }
+
+/** 人工重试（docs/workflows 任务状态机）：为失败 / 已取消任务各新建一条任务，原任务记录保留 */
 async function retry(row: any) {
   const res: any = await taskApi.retry(row.id)
-  taskToast('重试', res.taskNo || row.taskNo)
+  toastLink('info', '重试任务已创建', `${res.taskNo || ''} · 参数继承自 ${row.taskNo}，已进入后台队列`, '查看任务', () => router.push(`/ops/tasks/${res.id || res.task_id}`))
   await load()
 }
 async function retryAll() {
   const n = counts.FAILED ?? 0
   const ok = await confirm({ title: '重试全部失败任务', okText: '全部重试', icon: 'refresh',
-    html: `将对 <b>${n}</b> 个失败任务重新入队（已达到重试上限的任务会被跳过），重试计数累加。` })
+    html: `将为全部 <b>${n}</b> 个失败任务各新建一条重试任务（原任务记录保留，重试计数从 0 起）。<br>已存在同类进行中任务的对象会被跳过，不会并发执行。` })
   if (!ok) return
   const r: any = await taskApi.retryAll()
-  toast.success(`已重新入队 ${r.count} 个任务`, '可在任务管理中查看进度')
+  toast.success(`已创建 ${r.count} 条重试任务`, r.count ? '可在任务管理中查看进度' : '没有可重试的失败任务')
   await load()
 }
 async function cancel(row: any) {
-  const ok = await confirm({ title: '取消任务', danger: true, okText: '确认取消', icon: 'x', text: `取消任务「${row.taskNo}」？进行中的远端动作会尽力终止。` })
+  const ok = await confirm({ title: '取消任务', danger: true, okText: '确认取消', icon: 'x', text: `取消任务「${row.taskNo}」？尚未开始执行的任务将被撤销，不会在目标服务器上执行任何动作。` })
   if (!ok) return
   await taskApi.cancel(row.id)
   toast.info('任务已取消', row.taskNo)
@@ -68,7 +87,7 @@ onMounted(load)
 <template>
   <PageShell title="任务管理" desc="证书申请、续期、部署与检测均为异步任务；同任务编号可追溯完整执行步骤与日志">
     <template #actions>
-      <button v-if="$can('ops:task:retry')" class="btn" type="button" @click="retryAll"><CIcon name="refresh" />重试全部失败任务</button>
+      <button v-if="$can('ops:task:retry') && (counts.FAILED ?? 0) > 0" class="btn" type="button" @click="retryAll"><CIcon name="refresh" />重试全部失败任务</button>
       <button class="btn btn-primary" type="button" @click="load(); toast.info('已刷新')"><CIcon name="check" />刷新</button>
     </template>
     <section class="card list-card">
@@ -84,7 +103,7 @@ onMounted(load)
         </select>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr>
@@ -95,7 +114,7 @@ onMounted(load)
               <tr v-for="t in list" :key="t.id" class="clickable" :class="{ 'hl-red': t.taskStatus === 'FAILED' }" @click="router.push(`/ops/tasks/${t.id}`)">
                 <td>
                   <b class="mono" style="font-size: 12.5px">{{ t.taskNo }}</b>
-                  <div class="sub">{{ { manual: '手动', schedule: '定时', compensate: '补偿', hook: '钩子', system: '系统' }[t.triggerType as string] || '系统' }}<template v-if="t.triggeredByName"> · {{ t.triggeredByName }}</template></div>
+                  <div class="sub">{{ TRIGGER[t.triggerType as string] || '系统' }}<template v-if="t.triggeredByName"> · {{ t.triggeredByName }}</template><template v-if="t.retryOfId"> · <span class="link" @click.stop="router.push(`/ops/tasks/${t.retryOfId}`)">重试自 #{{ t.retryOfId }}</span></template></div>
                 </td>
                 <td>
                   <div class="ncell">
@@ -116,15 +135,23 @@ onMounted(load)
                 <td class="r" @click.stop>
                   <div class="actions">
                     <button class="btn btn-soft btn-xs" type="button" @click="router.push(`/ops/tasks/${t.id}`)"><CIcon name="eye" />详情</button>
-                    <button v-if="t.taskStatus === 'FAILED' && t.retryCount < t.maxRetry && $can('ops:task:retry')" class="btn btn-ghost btn-xs" type="button" @click="retry(t)"><CIcon name="refresh" />重试</button>
-                    <button v-if="['PENDING', 'QUEUED'].includes(t.taskStatus) && $can('ops:task:cancel')" class="btn btn-ghost btn-xs link-danger" type="button" @click="cancel(t)"><CIcon name="x" />取消</button>
+                    <button v-if="t.canRetry && $can('ops:task:retry')" class="btn btn-ghost btn-xs" type="button" @click="retry(t)"><CIcon name="refresh" />重试</button>
+                    <button v-if="t.canCancel && $can('ops:task:cancel')" class="btn btn-ghost btn-xs link-danger" type="button" @click="cancel(t)"><CIcon name="x" />取消</button>
                   </div>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="inbox" /><div>暂无任务</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="list-checks"
+          title="暂无任务"
+          desc="申请 / 续期 / 部署 / 检测任务会在这里留痕"
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

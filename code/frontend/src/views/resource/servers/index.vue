@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Tabs, { type TabItem } from '@/components/Tabs.vue'
@@ -10,12 +11,21 @@ import { credentialApi, serverApi } from '@/api/resource'
 const route = useRoute()
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.search || tab.value !== 'ALL'))
+function clearFilter() {
+  query.search = ''
+  tab.value = 'ALL'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const counts = reactive<Record<string, number>>({ ALL: 0, ONLINE: 0, OFFLINE: 0, DISABLED: 0 })
 const lastFullCheck = ref<string | null>(null)
 const tab = ref(String(route.query.tab || 'ALL'))
 const creds = ref<any[]>([])
-const query = reactive({ page: 1, page_size: 10, search: '' })
+const query = reactive({ page: 1, page_size: 20, search: '' })
 
 const tabItems = computed<TabItem[]>(() => ([
   { key: 'ALL', label: '全部' }, { key: 'ONLINE', label: '在线' },
@@ -30,11 +40,16 @@ const OS: Record<string, string[]> = {
 const osOf = (k: string) => OS[k] || [k === 'other' ? '其他 Linux' : 'Linux', '#f1f4fa', '#596683', '#596683']
 
 async function load() {
-  const data: any = await serverApi.list({ ...query, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
-  lastFullCheck.value = data.lastFullCheck
+  loading.value = true
+  try {
+    const data: any = await serverApi.list({ ...query, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+    lastFullCheck.value = data.lastFullCheck
+  } finally {
+    loading.value = false
+  }
 }
 let searchTimer: number | null = null
 watch(() => query.search, () => {
@@ -59,7 +74,9 @@ function openCreate() {
     privateKey: '', passphrase: '', useExisting: false, credentialId: null, hostKeyFingerprint: '', hostKeyType: '', fetchingFp: false,
     nginxPath: '/usr/sbin/nginx', sslBasePath: '/etc/nginx/ssl', remark: '' })
 }
+const origFingerprint = ref('')
 function openEdit(row: any) {
+  origFingerprint.value = row.hostKeyFingerprint || ''
   Object.assign(dlg, { visible: true, id: row.id, saving: false, serverName: row.serverName, host: row.host, sshPort: row.sshPort,
     sshUsername: row.sshUsername, osType: row.osType || 'ubuntu', privateKey: '', passphrase: '', useExisting: true,
     credentialId: row.credentialId, hostKeyFingerprint: row.hostKeyFingerprint, hostKeyType: row.hostKeyType, fetchingFp: false,
@@ -90,17 +107,27 @@ function payload() {
 }
 
 /** 保存后自动测试连接（原型「保存并测试连接」）；失败时保留弹窗 */
-async function save() {
+/** 修改已登记指纹属高风险操作（docs/security.html）：二次确认 + 再次输入新指纹 + 后端审计 */
+const fpDlg = reactive({ visible: false, value: '', busy: false })
+function save() {
   if (!dlg.serverName) return toast.error('请填写服务器名称')
   if (!dlg.host) return toast.error('请填写主机地址')
   if (!dlg.sshUsername) return toast.error('请填写 SSH 用户')
   if (!dlg.hostKeyFingerprint) return toast.error('请填写或获取 Host Key 指纹')
   if (dlg.useExisting && !dlg.credentialId) return toast.error('请选择 SSH 凭证')
   if (!dlg.useExisting && !dlg.id && !dlg.privateKey.trim()) return toast.error('请粘贴 SSH 私钥')
+  if (dlg.id && dlg.hostKeyFingerprint.trim() !== origFingerprint.value) {
+    fpDlg.value = ''
+    fpDlg.visible = true
+    return
+  }
+  doSave({})
+}
+async function doSave(extra: Record<string, unknown>) {
   dlg.saving = true
   try {
     let saved: any
-    if (dlg.id) saved = await serverApi.update(dlg.id, payload())
+    if (dlg.id) saved = await serverApi.update(dlg.id, { ...payload(), ...extra })
     else saved = await serverApi.create(payload())
     dlg.visible = false
     await runTest(saved, !dlg.id)
@@ -133,11 +160,11 @@ const more = reactive({ visible: false, row: null as any })
 
 async function check(row: any) {
   const res: any = await serverApi.check(row.id)
-  taskToast('服务器连接检测', res.taskNo)
+  taskToast('服务器连接检测', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function nginxCheck(row: any) {
   const res: any = await serverApi.nginxCheck(row.id)
-  taskToast('Nginx 检测', res.taskNo)
+  taskToast('Nginx 检测', res.taskNo, res.taskId ?? res.task_id ?? res.id)
 }
 async function batchCheck() {
   const ok = await confirm({ title: '批量检测', text: `将对全部 ${counts.ALL ?? 0} 台启用状态的服务器发起连接检测（SSH / Nginx / 磁盘 / 目录权限），结果在任务管理中查看。`, okText: '开始检测' })
@@ -206,7 +233,7 @@ onMounted(async () => {
         <span class="muted" style="font-size: 12.5px"><CIcon name="clock" /> 最近全量检测 {{ lastFullCheck || '—' }}</span>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr>
@@ -251,12 +278,35 @@ onMounted(async () => {
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="inbox" /><div>暂无服务器，点击右上角「新增服务器」</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="server"
+          title="暂无服务器"
+          desc="登记第一台业务服务器并测试连接"
+      action-text="新增服务器"
+      @action="openCreate"
+      :can-action="$can('resource:server:create')"
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>
 
     <!-- 新增 / 编辑 -->
+    <Modal v-model="fpDlg.visible" title="确认修改 Host Key 指纹" width="w-sm" :sub="dlg.serverName">
+      <div class="notice warn"><CIcon name="alert-triangle" /><div><b>高风险操作</b><div>Host Key 指纹变化可能意味着服务器重装，也可能是中间人攻击。请通过带外渠道（服务器控制台执行 <span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span>）核实后，再次输入新指纹确认。此操作会记录审计日志。</div></div></div>
+      <div class="field" style="margin-top: 14px"><label>再次输入新指纹<span class="req">*</span></label>
+        <input v-model="fpDlg.value" class="finput mono" :placeholder="dlg.hostKeyFingerprint" :class="{ 'is-bad': fpDlg.value && fpDlg.value.trim() !== dlg.hostKeyFingerprint.trim() }" />
+        <div v-if="fpDlg.value && fpDlg.value.trim() !== dlg.hostKeyFingerprint.trim()" class="hint" style="color: var(--red-text)">两次输入的指纹不一致</div>
+      </div>
+      <template #foot>
+        <button class="btn" type="button" @click="fpDlg.visible = false">取消</button>
+        <button class="btn btn-danger" type="button" :disabled="fpDlg.busy || !fpDlg.value || fpDlg.value.trim() !== dlg.hostKeyFingerprint.trim()" @click="((fpDlg.busy = true), doSave({ confirm: true, fingerprintConfirm: fpDlg.value.trim() }).finally(() => { fpDlg.busy = false; fpDlg.visible = false }))"><CIcon name="shield-check" />确认修改</button>
+      </template>
+    </Modal>
+
     <Modal v-model="dlg.visible" :title="dlg.id ? `编辑服务器：${dlg.serverName}` : '新增服务器'" width="w-lg"
            sub="业务服务器只负责接收证书和重载 Nginx，无需安装 Certbot，也不保存 DNS 凭证">
       <div class="form-grid">

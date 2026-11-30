@@ -12,7 +12,7 @@ from .response import fail
 
 
 # 与 HTTP 状态对齐的业务码（docs/api.html：401/403/404/422/429/500 按状态返回，其余 HTTP 200）
-HTTP_ALIGNED_CODES = {400, 401, 403, 404, 405, 409, 422, 429, 500}
+HTTP_ALIGNED_CODES = {401, 403, 404, 405, 422, 429, 500}   # docs/api.html：其余业务码一律 HTTP 200 + code
 
 
 class BizError(Exception):

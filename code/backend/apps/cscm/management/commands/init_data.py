@@ -247,7 +247,11 @@ class Command(BaseCommand):
             ("ssh.host_key_policy", "Host Key 策略（界面不提供改宽选项）", "strict"),
             ("alert.silence.critical_minutes", "严重告警静默（分钟）", "60"),
             ("alert.silence.warn_minutes", "警告告警静默（分钟）", "240"),
-            ("security.allow_cidrs", "允许连接的服务器地址白名单（空 = 已登记即可）", ""),
+            ("security.allow_cidrs", "出站连接放行网段（CIDR，逗号分隔；内网 / 回环默认拒绝，开发环境放行私有网段）",
+             "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
+            ("notify.routing.critical", "严重告警路由渠道（逗号分隔类型）", "INAPP,WECOM,EMAIL"),
+            ("notify.routing.warn", "警告告警路由渠道（逗号分隔类型）", "INAPP,WECOM"),
+            ("notify.routing.info", "提示告警路由渠道（逗号分隔类型）", "INAPP"),
             ("security.mask_secret_chars", "凭证回显末几位", "4"),
             ("storage.certbot_config_dir", "Certbot 配置目录", "/var/lib/cscm/letsencrypt"),
             ("storage.certbot_work_dir", "Certbot 工作目录", "/var/lib/cscm/letsencrypt-work"),
@@ -256,8 +260,14 @@ class Command(BaseCommand):
             ("retention.task_log_days", "任务日志保留（天）", "90"),
             ("retention.health_check_days", "健康检查记录保留（天）", "30"),
             ("retention.alert_days", "已恢复告警保留（天）", "180"),
+            ("retention.notification_log_days", "通知记录保留（天）", "90"),
+            ("retention.finished_task_days", "成功 / 跳过任务保留（天）", "180"),
         ]:
-            Config.objects.get_or_create(key=key, defaults={"name": name, "value": value, "is_builtin": True})
+            cfg, created = Config.objects.get_or_create(key=key, defaults={"name": name, "value": value, "is_builtin": True})
+            if not created and key == "security.allow_cidrs" and not cfg.value:
+                # 放行网段为空 = 拒绝全部内网目标，会让内网部署的健康检查 / 指纹获取全部失败；未设置时补默认值
+                cfg.value = value
+                cfg.save(update_fields=["value", "update_time"])
 
         # ------------------------------------------------------- Beat 内置计划
         def schedule(name, task, cron, desc):
@@ -286,6 +296,10 @@ class Command(BaseCommand):
                  "每周日 04:00 按保留期清理任务日志 / 健康检查 / 已恢复告警")
         schedule("任务补偿重投", "cscm.tasks.reconcile", "*/5 * * * *",
                  "每 5 分钟重投 QUEUED 超 3 分钟且无 Worker 心跳的任务（共享 Redis allkeys-lru 兜底）")
+        schedule("每日备份", "cscm.tasks.system.backup", "30 1 * * *",
+                 "每日 01:30 备份数据库与 Certbot 目录（加密）到 CSCM_BACKUP_DIR，保留最近 7 份")
+        schedule("僵死任务巡检", "cscm.tasks.system.check_stuck", "*/10 * * * *",
+                 "每 10 分钟把超时仍 RUNNING 的任务标记为 FAILED，等待人工重试")
 
         self.stdout.write(self.style.SUCCESS(
             f"种子完成：菜单 {Menu.all_objects.count()} 条 / 角色 {Role.objects.count()} 个 / "

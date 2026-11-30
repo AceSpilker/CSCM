@@ -38,3 +38,12 @@ def csv_response(filename: str, headers: list[str], rows) -> HttpResponse:
     stamp = timezone.localtime().strftime("%Y%m%d-%H%M%S")
     resp["Content-Disposition"] = f'attachment; filename="{filename}-{stamp}.csv"'
     return resp
+
+
+def require_confirm(body) -> None:
+    """高风险操作必须带 confirm:true（docs/api.html 3009 COMMON.CONFIRM_REQUIRED）。
+    只影响"是否已弹确认框"，不替代权限校验；前端在二次确认弹窗通过后才携带该参数。"""
+    from apps.cscm.errors import CONFIRM_REQUIRED, err
+
+    if not (body or {}).get("confirm"):
+        raise err(*CONFIRM_REQUIRED)

@@ -1,10 +1,17 @@
 import axios from 'axios'
 import dayjs from 'dayjs'
 import router from '@/router'
-import { toast } from '@/components/ui/feedback'
+import { toast, toastLink } from '@/components/ui/feedback'
 
 /** 统一请求层（docs/api.html）：{code,msgCode,data}；401 静默刷新重放；业务错误按 msgCode 提示。 */
 const http = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/', timeout: 30000 })
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** 静默请求：失败时不弹全局提示（轮询等由调用方自行呈现状态） */
+    silent?: boolean
+  }
+}
 
 const REFRESH_SKIP = ['/api/v1/auth/login/', '/api/v1/auth/refresh/', '/api/v1/auth/captcha/']
 let refreshing: Promise<string | null> | null = null
@@ -72,7 +79,7 @@ http.interceptors.response.use(
       router.push('/login')
     }
     const msg = errText(body)
-    toast.error(msg)
+    if (!res.config?.silent) bizToast(body, msg)
     return Promise.reject(Object.assign(new Error(msg), { body }))
   },
   async (err) => {
@@ -87,13 +94,44 @@ http.interceptors.response.use(
       router.push('/login')
     }
     const msg = errText(body, err.message)
-    toast.error(msg)
+    if (!err.config?.silent) bizToast(body, msg)
     return Promise.reject(Object.assign(err, { body }))
   },
 )
 
+/** 业务码差异化提示（docs/frontend.html 状态与错误呈现）：
+ *  3001 已有进行中的同类任务 → 提供"查看任务"链接；3008 Host Key 不匹配 → 严重样式常驻提示；
+ *  3009 缺少二次确认 → 引导刷新后重试；3015 Redis 不可用 → 说明任务服务暂不可用，页面数据仍可查看 */
+function bizToast(body: any, msg: string) {
+  const code = body?.code
+  if (code === 3001 && body?.data?.task_id) {
+    const tid = body.data.task_id
+    toastLink('warn', '已有进行中的同类任务', body.data.task_no ? `${body.data.task_no} 正在执行` : undefined, '查看任务', () => router.push(`/ops/tasks/${tid}`))
+    return
+  }
+  if (code === 3008) {
+    toast('error', 'Host Key 指纹不匹配，连接已被拒绝', '为防止中间人攻击已停止对该服务器的操作，请带外核实指纹后重新登记', 12000)
+    return
+  }
+  if (code === 3015) {
+    toast('warn', '任务服务暂不可用，请稍后重试', '页面数据仍可正常查看')
+    return
+  }
+  if (code === 3009) {
+    toast('warn', '该操作需要二次确认', '请刷新页面后重新操作并完成确认')
+    return
+  }
+  toast.error(msg)
+}
+
 /** 后端错误文案：msg（缺省按 msgCode 取默认）+ 字段级错误明细（errors[].msg），让表单校验失败原因可见 */
 function errText(body: any, fallback = ''): string {
+  // axios 原生英文信息（Network Error / timeout）转成可读中文
+  const NET: Record<string, string> = { 'Network Error': '网络连接失败，请检查网络后重试' }
+  if (fallback && !body) {
+    if (NET[fallback]) fallback = NET[fallback]
+    else if (/timeout/i.test(fallback)) fallback = '请求超时，服务响应缓慢，请稍后重试'
+  }
   const base = body?.msg || defaultText(body?.msgCode) || fallback
   const details = (Array.isArray(body?.errors) ? body.errors : []).map((e: any) => e?.msg).filter(Boolean)
   return details.length ? `${base}：${[...new Set(details)].join('；')}` : base
@@ -108,6 +146,20 @@ function defaultText(msgCode?: string): string {
     'AUTH.LOCKED': '连续失败次数过多，账号已临时锁定',
     'SYS.PARAM_INVALID': '参数校验失败',
     'SYS.NOT_FOUND': '资源不存在',
+    'TASK.ALREADY_RUNNING': '已有进行中的同类任务',
+    'TASK.NOT_RETRYABLE': '任务不可重试（仅失败 / 已取消的任务可重试）',
+    'TASK.NOT_CANCELLABLE': '任务已开始执行，不能取消',
+    'CERT.DOMAIN_ALREADY_COVERED': '域名已被另一张未归档证书覆盖',
+    'CERT.HAS_ACTIVE_DEPLOYMENT': '证书存在生效中的部署，需先处理',
+    'SERVER.HOST_KEY_MISMATCH': 'Host Key 指纹与登记值不一致，连接被拒绝',
+    'COMMON.CONFIRM_REQUIRED': '该操作需要二次确认',
+    'SERVER.HAS_RELATIONS': '对象仍存在关联资源，无法删除',
+    'DNS.CREDENTIAL_INVALID': 'DNS 服务商凭证测试失败',
+    'DNS.ZONE_NOT_MATCHED': '凭证账号下找不到该域名的解析 Zone',
+    'DEPLOY.SERVER_OFFLINE': '目标服务器 SSH 不通，拒绝创建部署任务',
+    'RESOURCE.STATUS_INVALID': '对象当前状态不允许该操作',
+    'SYSTEM.REDIS_UNAVAILABLE': '任务服务暂不可用，请稍后重试',
+    'SECURITY.SSRF_BLOCKED': '目标地址属于内网 / 回环，默认拒绝连接', 
   }
   return table[msgCode || ''] || ''
 }

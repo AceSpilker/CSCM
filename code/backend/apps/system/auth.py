@@ -78,3 +78,15 @@ def issue_tokens(user) -> dict:
     """签发 {token, refreshToken}（docs/api.html：access 2 小时、refresh 7 天、轮换 + 黑名单）。"""
     refresh = RefreshToken.for_user(user)
     return {"token": str(refresh.access_token), "refreshToken": str(refresh)}
+
+
+def invalidate_sessions(user) -> int:
+    """使指定用户的全部旧会话失效（docs/modules.html：重置密码后旧会话失效）：
+    把该用户所有已签发的 refresh token 加入黑名单，access token 到期（2 小时）后自然失效。"""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+    n = 0
+    for token in OutstandingToken.objects.filter(user=user):
+        _, created = BlacklistedToken.objects.get_or_create(token=token)
+        n += 1
+    return n

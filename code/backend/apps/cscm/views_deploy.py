@@ -7,9 +7,12 @@ from rest_framework.response import Response
 from apps.common.exceptions import BizError, ParamInvalid
 from apps.common.permissions import RbacPermission
 from apps.common.response import ok, lt
+from apps.cscm.errors import STATUS_INVALID, err
 from apps.cscm.models import Certificate, Deployment, DeploymentStep, Server, SslTask
-from apps.cscm.tasks.framework import submit
-from apps.cscm.views_common import csv_response, tab_counts
+from apps.cscm.tasks.framework import accepted, submit
+from apps.cscm.views_common import csv_response, require_confirm, tab_counts
+
+TRIGGER_LABEL = {"manual": "手动", "scheduled": "定时", "hook": "Hook", "system": "系统", "retry": "重试", "compensate": "补偿"}
 
 
 def deployment_payload(d: Deployment, with_steps: bool = False, cert=None, server=None, task=None,
@@ -29,7 +32,8 @@ def deployment_payload(d: Deployment, with_steps: bool = False, cert=None, serve
         "serverId": d.server_id, "serverName": server.server_name if server else "—",
         "serverHost": f"{server.host}:{server.ssh_port}" if server else "—",
         "taskId": d.task_id, "taskNo": task.task_no if task else None,
-        "triggeredBy": (task.triggered_by_name if task and task.triggered_by_name else None) or ("系统" if task and task.trigger_type == "schedule" else "管理员"),
+        "triggerType": task.trigger_type if task else None,
+        "triggeredBy": (task.triggered_by_name if task and task.triggered_by_name else None) or "系统",
         "version": d.release_version, "prevVersion": d.prev_version or None,
         "checksum": d.checksum_sha256.split(":")[0],
         "deployStatus": d.deploy_status,
@@ -39,6 +43,10 @@ def deployment_payload(d: Deployment, with_steps: bool = False, cert=None, serve
         "rollbackTime": lt(d.rollback_time).strftime("%Y-%m-%d %H:%M:%S") if d.rollback_time else None,
         "createTime": lt(d.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
+    # 操作可用性由后端判定（docs/modules.html 部署记录）：回滚仅 SUCCESS 且非当前版本；重新部署仅 FAILED / ROLLED_BACK
+    is_current = bool(cert and cert.deployed_version and cert.deployed_version == d.release_version)
+    data["canRollback"] = d.deploy_status == "SUCCESS" and not is_current and bool(cert) and cert.status == "ACTIVE"
+    data["canRedeploy"] = d.deploy_status in ("FAILED", "ROLLED_BACK") and bool(cert) and cert.status == "ACTIVE"
     if with_steps:
         steps = DeploymentStep.objects.filter(deployment_id=d.id).order_by("step_no")
         data["steps"] = [{
@@ -54,6 +62,7 @@ class DeploymentViewSet(viewsets.ViewSet):
     rbac_permissions = {
         "list": "cert:deployment:view", "retrieve": "cert:deployment:view",
         "rollback": "cert:deployment:rollback", "export": "cert:deployment:view",
+        "redeploy": "cert:certificate:deploy", "verify": "cert:certificate:check",
     }
 
     def _filtered(self, request):
@@ -128,13 +137,56 @@ class DeploymentViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"])
     def rollback(self, request, pk=None):
-        """回滚到此版本（docs：仅成功部署、有更早版本；nginx -t 必须通过）。"""
+        """回滚到此版本（docs/api.html rollback/：{confirm:true, reason?}）。
+        仅对 SUCCESS 且不是该服务器当前版本的记录可用（否则 3014）；新建 CERT_ROLLBACK 任务与部署记录。"""
+        body = request.data or {}
         d = Deployment.all_objects.filter(pk=pk).first()
         if not d:
             raise BizError(404, "SYS.NOT_FOUND", "部署记录不存在")
+        cert = Certificate.all_objects.filter(id=d.certificate_id).first()
         if d.deploy_status != "SUCCESS":
-            raise BizError(400, "DEPLOY.NOT_ROLLBACKABLE", "仅部署成功的记录可回滚")
-        task = submit("CERT_ROLLBACK", f"回滚 {d.deploy_no} → {d.prev_version}",
-                      params={"deploymentId": d.id}, trigger="manual", user=request.user,
-                      deployment_id=d.id, certificate_id=d.certificate_id)
-        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
+            raise err(*STATUS_INVALID, message="仅部署成功的记录可回滚")
+        if not cert or cert.status != "ACTIVE":
+            raise err(*STATUS_INVALID, message="证书已归档或不存在，不能回滚")
+        if cert.deployed_version and cert.deployed_version == d.release_version:
+            raise err(*STATUS_INVALID, message="该版本已是服务器上的当前版本")
+        require_confirm(body)
+        task = submit("CERT_ROLLBACK", f"回滚 {d.deploy_no} → {d.release_version}",
+                      params={"deploymentId": d.id, "targetVersion": d.release_version,
+                              "reason": str(body.get("reason") or "")[:200]},
+                      trigger="manual", user=request.user,
+                      deployment_id=d.id, certificate_id=d.certificate_id, server_id=d.server_id,
+                      dedupe_keys=(("certificate_id", d.certificate_id),))
+        return accepted(task)
+
+    @action(detail=True, methods=["post"])
+    def redeploy(self, request, pk=None):
+        """重新部署（docs/modules.html：仅 FAILED / ROLLED_BACK 的记录可用，以证书当前版本重新执行）。"""
+        body = request.data or {}
+        d = Deployment.all_objects.filter(pk=pk).first()
+        if not d:
+            raise BizError(404, "SYS.NOT_FOUND", "部署记录不存在")
+        if d.deploy_status not in ("FAILED", "ROLLED_BACK"):
+            raise err(*STATUS_INVALID, message="仅失败或已回滚的记录可重新部署")
+        from apps.cscm.services.cert_ops import deploy_certificate
+
+        cert = Certificate.all_objects.filter(id=d.certificate_id).first()
+        return accepted(deploy_certificate(cert, body, request.user))
+
+    @action(detail=True, methods=["post"])
+    def verify(self, request, pk=None):
+        """同步：对目标服务器做一次 HTTPS 健康检查并返回结果（docs/api.html deployments/{id}/verify/）。"""
+        from apps.cscm.services.deploy import health_check
+
+        d = Deployment.all_objects.filter(pk=pk).first()
+        if not d:
+            raise BizError(404, "SYS.NOT_FOUND", "部署记录不存在")
+        cert = Certificate.all_objects.filter(id=d.certificate_id).first()
+        server = Server.all_objects.filter(id=d.server_id).first()
+        if not cert or not server:
+            raise BizError(404, "SYS.NOT_FOUND", "证书或服务器已不存在")
+        # 耗时操作（TLS 握手）按规范应在任务中执行：此处只登记一次 HTTPS_CHECK 任务，结果写 ssl_health_check
+        task = submit("HTTPS_CHECK", f"HTTPS 检测 {cert.primary_domain}", params={"certificateId": cert.id, "domain": cert.primary_domain},
+                      trigger="manual", user=request.user, certificate_id=cert.id, server_id=server.id,
+                      dedupe_keys=(("certificate_id", cert.id),))
+        return accepted(task)

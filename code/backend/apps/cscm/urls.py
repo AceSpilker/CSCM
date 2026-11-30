@@ -22,7 +22,9 @@ router.register("logs/operations", views_logs.OperationLogViewSet, basename="csc
 router.register("logs/login", views_logs.LoginLogViewSet, basename="cscm-loginlog")
 router.register("logs/tasks", views_logs.TaskLogViewSet, basename="cscm-tasklog")
 router.register("logs/deployments", views_logs.DeployLogViewSet, basename="cscm-deploylog")
-router.register("notification-channels", views_notify.ChannelViewSet, basename="cscm-channel")
+router.register("channels", views_notify.ChannelViewSet, basename="cscm-channel")
+# 兼容旧前端 / 脚本的别名路由（docs/api.html 以 /api/v1/channels/ 为准）
+router.register("notification-channels", views_notify.ChannelViewSet, basename="cscm-channel-alias")
 router.register("schedules", views_ops.ScheduleViewSet, basename="cscm-schedule")
 
 urlpatterns = router.urls

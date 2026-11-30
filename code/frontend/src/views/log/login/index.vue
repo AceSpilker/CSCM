@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Tabs, { type TabItem } from '@/components/Tabs.vue'
@@ -10,11 +11,20 @@ import { logsApi } from '@/api/logs'
 const route = useRoute()
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.search || tab.value !== 'ALL'))
+function clearFilter() {
+  query.search = ''
+  tab.value = 'ALL'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const counts = reactive<Record<string, number>>({ ALL: 0, OK: 0, FAIL: 0 })
 const tab = ref('ALL')
 // 支持从用户管理「查看登录记录」跳转预置：?username=admin
-const query = reactive({ page: 1, page_size: 10, search: String(route.query.username || '') })
+const query = reactive({ page: 1, page_size: 20, search: String(route.query.username || '') })
 
 const tabItems = computed<TabItem[]>(() => ([
   { key: 'ALL', label: '全部' }, { key: 'OK', label: '成功' }, { key: 'FAIL', label: '失败', cntClass: 'danger' },
@@ -34,10 +44,15 @@ const uaText = (ua: string) => {
 }
 
 async function load() {
-  const data: any = await logsApi.login({ ...query, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
+  loading.value = true
+  try {
+    const data: any = await logsApi.login({ ...query, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+  } finally {
+    loading.value = false
+  }
 }
 let timer: number | null = null
 watch(() => query.search, () => {
@@ -67,7 +82,7 @@ onMounted(load)
         <span v-if="route.query.username" class="tag tag-blue" style="height: 26px">用户：{{ route.query.username }}<CIcon name="x" style="cursor: pointer; margin-left: 4px" :size="12" @click="((query.search = ''), router.replace({ path: '/log/login' }), load())" /></span>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr><th>时间</th><th>登录名</th><th>结果</th><th>说明</th><th>IP</th><th class="col-lg">User-Agent</th></tr>
@@ -89,7 +104,15 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="history" /><div>暂无登录记录</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="history"
+          title="暂无登录记录"
+          desc=""
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

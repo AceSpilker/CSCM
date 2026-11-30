@@ -15,7 +15,7 @@ export const M = {
   CHK: { PASS: ['green', '通过'], FAIL: ['red', '失败'], FAIL_: ['red', '失败'], WARN: ['amber', '警告'], SKIPPED: ['gray', '—'], PENDING: ['gray', '—'], '-': ['gray', '—'] },
   DNS: { OK: ['green', '解析正常'], WARN: ['amber', '异常'], PENDING: ['blue', '检测中'], CNAME: ['cyan', 'CNAME'], FAIL: ['red', '解析失败'] },
   CRED: { VALID: ['green', '有效'], EXPIRED: ['red', '已过期'], UNKNOWN: ['gray', '未检测'] },
-  PROV: { ENABLED: ['green', '启用'], DISABLED: ['gray', '已禁用'], ERROR: ['red', '异常'] },
+  PROV: { ENABLED: ['green', '启用'], DISABLED: ['gray', '已禁用'], ERROR: ['red', '异常'], EXPIRED: ['red', '凭证过期'] },
   USER: { ENABLED: ['green', '启用'], DISABLED: ['gray', '已禁用'] },
   ALERT: { OPEN: ['red', '未处理'], ACKNOWLEDGED: ['amber', '已确认'], ACK: ['amber', '已确认'], RESOLVED: ['green', '已恢复'] },
   SEV: { CRITICAL: ['red', '严重'], WARN: ['amber', '警告'], INFO: ['blue', '提示'] },
@@ -50,5 +50,8 @@ export const PROVIDER_LOGO: Record<string, { color: string; short: string; label
   huaweicloud: { color: '#c7000b', short: 'HW', label: '华为云 DNS', plugin: 'Hook 模式' },
   route53: { color: '#232f3e', short: 'R53', label: 'Amazon Route 53', plugin: 'dns-route53' },
   rfc2136: { color: '#5b6b7a', short: 'RFC', label: 'RFC 2136', plugin: 'dns-rfc2136' },
+  google: { color: '#4285f4', short: 'GCP', label: 'Google Cloud DNS', plugin: 'dns-google' },
+  digitalocean: { color: '#0080ff', short: 'DO', label: 'DigitalOcean', plugin: 'dns-digitalocean' },
+  linode: { color: '#02b159', short: 'LI', label: 'Linode', plugin: 'dns-linode' },
 }
 export const providerLogoOf = (t: string) => PROVIDER_LOGO[t] || { color: '#596683', short: (t || 'DNS').slice(0, 2).toUpperCase(), label: t || 'DNS', plugin: '' }

@@ -48,7 +48,7 @@ async function save() {
 }
 async function runNow() {
   const r: any = await opsApi.runScheduleByTask('cscm.tasks.certbot.renew_all')
-  taskToast('续期检查', r.taskNo)
+  taskToast('续期检查', r.taskNo, r.taskId ?? r.task_id ?? r.id)
 }
 async function toggleCert(c: any, k: 'autoRenew' | 'autoDeploy') {
   await certApi.update(c.id, { [k]: !c[k] })

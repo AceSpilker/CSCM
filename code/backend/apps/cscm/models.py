@@ -56,6 +56,7 @@ class Server(BaseModel):
     disk_total_gb = models.IntegerField(null=True, blank=True, verbose_name="磁盘总量（GB）")
     dir_perm_status = models.CharField(max_length=32, blank=True, default="UNKNOWN", verbose_name="证书目录权限状态")
     last_check_time = models.DateTimeField(null=True, blank=True, verbose_name="最近检测时间")
+    error_message = models.TextField(blank=True, default="", verbose_name="最近异常原因（Host Key 不符 / 检测失败）")
     remark = models.TextField(blank=True, default="", verbose_name="备注")
 
     class Meta:
@@ -122,6 +123,7 @@ class Certificate(BaseModel):
     serial_number = models.CharField(max_length=255, blank=True, default="", db_index=True, verbose_name="序列号")
     fingerprint_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="SHA-256 指纹")
     key_type = models.CharField(max_length=32, blank=True, default="", verbose_name="私钥类型")
+    signature_algorithm = models.CharField(max_length=64, blank=True, default="", verbose_name="签名算法（x509 解析）")
     not_before = models.DateTimeField(null=True, blank=True, verbose_name="生效时间")
     not_after = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name="到期时间")
     status = models.CharField(max_length=32, default="PENDING", db_index=True, verbose_name="状态")
@@ -222,6 +224,7 @@ class SslTask(BaseModel):
     params = models.JSONField(null=True, blank=True, verbose_name="参数快照（已脱敏）")
     retry_count = models.IntegerField(default=0, verbose_name="已重试次数")
     max_retry = models.IntegerField(default=3, verbose_name="重试上限")
+    retry_of_id = models.BigIntegerField(null=True, blank=True, verbose_name="人工重试来源任务（原任务保留）")
     next_retry_at = models.DateTimeField(null=True, blank=True, verbose_name="下次重试时间")
     progress = models.IntegerField(default=0, verbose_name="进度 0-100")
     current_step = models.CharField(max_length=64, blank=True, default="", verbose_name="当前步骤")

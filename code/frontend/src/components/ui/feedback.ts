@@ -27,7 +27,7 @@ function toastBox(): HTMLElement {
 }
 
 /** 轻提示：type success|info|warn|error；title 主文案，text 副文案（可选） */
-export function toast(type: ToastType, title: string, text?: string) {
+export function toast(type: ToastType, title: string, text?: string, ms = 4600) {
   const el = document.createElement('div')
   el.className = 'toast ' + type
   el.innerHTML =
@@ -42,7 +42,7 @@ export function toast(type: ToastType, title: string, text?: string) {
     setTimeout(() => el.remove(), 200)
   }
   el.querySelector('.x-btn')?.addEventListener('click', close)
-  setTimeout(close, 4600)
+  setTimeout(close, ms)
 }
 toast.success = (title: string, text?: string) => toast('success', title, text)
 toast.info = (title: string, text?: string) => toast('info', title, text)
@@ -50,9 +50,41 @@ toast.warn = (title: string, text?: string) => toast('warn', title, text)
 toast.warning = toast.warn
 toast.error = (title: string, text?: string) => toast('error', title, text)
 
-/** 任务受理提示（原型 P.taskToast） */
-export function taskToast(action: string, taskNo: string) {
-  toast('info', `${action}任务已创建`, `${taskNo} · 已进入后台队列，可在任务管理中查看进度`)
+/** 带操作链接的提示（docs/frontend.html：3001 已有进行中的任务 → 提供"查看任务"链接；202 受理 → "查看任务"） */
+export function toastLink(type: ToastType, title: string, text: string | undefined, linkText: string, onClick: () => void, ms = 8000) {
+  const el = document.createElement('div')
+  el.className = 'toast ' + type
+  el.innerHTML =
+    iconEl(TOAST_ICON[type]) +
+    `<div style="flex:1"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}</div>` +
+    `<a href="javascript:;" class="link" style="font-weight:600;font-size:12.5px;white-space:nowrap">${esc(linkText)}</a>` +
+    `<button class="x-btn" type="button" aria-label="关闭">${iconEl('x')}</button>`
+  toastBox().appendChild(el)
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    el.style.opacity = '0'
+    el.style.transform = 'translateX(20px)'
+    el.style.transition = '.2s'
+    setTimeout(() => el.remove(), 200)
+  }
+  el.querySelector('.x-btn')?.addEventListener('click', close)
+  el.querySelector('a.link')?.addEventListener('click', () => { onClick(); close() })
+  setTimeout(close, ms)
+}
+
+/** 任务受理提示（原型 P.taskToast）：传入 taskId 时附「查看任务」链接（202 受理响应 data.taskId） */
+export function taskToast(action: string, taskNo: string, taskId?: number | string) {
+  const text = `${taskNo} · 已进入后台队列，可在任务管理中查看进度`
+  if (taskId) {
+    toastLink('info', `${action}任务已创建`, text, '查看任务', () => {
+      // 动态引入避免 request → feedback → router 的静态循环依赖
+      import('@/router').then(({ default: router }) => router.push(`/ops/tasks/${taskId}`))
+    })
+    return
+  }
+  toast('info', `${action}任务已创建`, text)
 }
 
 export interface ConfirmOptions {

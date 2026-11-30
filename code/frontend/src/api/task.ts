@@ -2,7 +2,8 @@ import http from './request'
 
 export const taskApi = {
   list: (params?: Record<string, unknown>) => http.get('/api/v1/tasks/', { params }),
-  detail: (id: number, logsAfter = -1) => http.get(`/api/v1/tasks/${id}/`, { params: { logs_after: logsAfter } }),
+  /** silent：轮询请求失败不弹全局提示（详情页用退避 + 顶部横幅呈现） */
+  detail: (id: number, logsAfter = -1, silent = false) => http.get(`/api/v1/tasks/${id}/`, { params: { logs_after: logsAfter }, silent }),
   retry: (id: number) => http.post(`/api/v1/tasks/${id}/retry/`, {}),
   cancel: (id: number) => http.post(`/api/v1/tasks/${id}/cancel/`, {}),
   retryAll: () => http.post('/api/v1/tasks/retry_all/', {}),
@@ -11,7 +12,9 @@ export const taskApi = {
 export const deploymentApi = {
   list: (params?: Record<string, unknown>) => http.get('/api/v1/deployments/', { params }),
   detail: (id: number) => http.get(`/api/v1/deployments/${id}/`),
-  rollback: (id: number) => http.post(`/api/v1/deployments/${id}/rollback/`, {}),
+  rollback: (id: number, reason = '') => http.post(`/api/v1/deployments/${id}/rollback/`, { confirm: true, reason }),
+  redeploy: (id: number) => http.post(`/api/v1/deployments/${id}/redeploy/`, { confirm: true }),
+  verify: (id: number) => http.post(`/api/v1/deployments/${id}/verify/`, {}),
   deploy: (certId: number) => http.post(`/api/v1/certificates/${certId}/deploy/`, {}),
 }
 

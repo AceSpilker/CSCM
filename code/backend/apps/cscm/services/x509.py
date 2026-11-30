@@ -29,7 +29,24 @@ def parse_pem(pem: str) -> dict:
         "not_before": cert.not_valid_before_utc,
         "not_after": cert.not_valid_after_utc,
         "key_type": _key_type(cert.public_key()),
+        "signature_algorithm": _signature_algorithm(cert),
     }
+
+
+_SIG_NAMES = {
+    "ecdsa-with-SHA256": "ECDSA with SHA-256", "ecdsa-with-SHA384": "ECDSA with SHA-384", "ecdsa-with-SHA512": "ECDSA with SHA-512",
+    "sha256WithRSAEncryption": "RSA with SHA-256", "sha384WithRSAEncryption": "RSA with SHA-384", "sha512WithRSAEncryption": "RSA with SHA-512",
+    "RSASSA-PSS": "RSA-PSS", "ed25519": "Ed25519", "dsa-with-SHA256": "DSA with SHA-256",
+}
+
+
+def _signature_algorithm(cert) -> str:
+    """签名算法取自证书自身（signatureAlgorithmOID），不再按密钥类型推断。"""
+    try:
+        raw = cert.signature_algorithm_oid._name or ""
+    except Exception:  # noqa: BLE001
+        raw = ""
+    return _SIG_NAMES.get(raw, raw or "UNKNOWN")
 
 
 def _key_type(public_key) -> str:

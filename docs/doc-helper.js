@@ -149,7 +149,23 @@
     });
   });
 
+  /* ---------- 术语说明：独立工程后文中 "Prism" 的含义（仅在出现该词的页面顶部注入一次） ---------- */
+  function injectGlossaryNote() {
+    var main = document.querySelector('main.doc');
+    if (!main || /Prism|BasicFramework/.test(main.textContent) === false) return;
+    if (main.querySelector('.doc-glossary')) return;
+    var box = document.createElement('div');
+    box.className = 'callout note doc-glossary';
+    box.innerHTML = '<strong>阅读说明：</strong>CSCM 已按评审结论改为<b>独立工程</b>（代码在 <code>code/backend</code> 与 <code>code/frontend</code>），不依赖 Prism / BasicFramework。' +
+      '本文中提到的 “Prism” 指设计阶段参照的基础框架，其约定（统一响应体、六基础字段、RBAC 权限串、<code>sys_*</code> 表、<code>/api/v1/</code> 前缀、Celery 三队列等）' +
+      '已由本仓库的 <code>apps/common</code> 与 <code>apps/system</code> 等价自研实现，表结构与接口规范保持不变；详见 <a href="overview.html">项目总览 · 实现说明</a>。';
+    var h1 = main.querySelector('h1');
+    if (h1 && h1.nextElementSibling) main.insertBefore(box, h1.nextElementSibling);
+    else main.insertBefore(box, main.firstChild);
+  }
+
   function start() {
+    injectGlossaryNote();
     reportToc();
     sendScroll();
   }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import ListState from '@/components/ListState.vue'
 import { useRouter } from 'vue-router'
 import PageShell from '@/components/PageShell.vue'
 import Tabs, { type TabItem } from '@/components/Tabs.vue'
@@ -9,10 +10,20 @@ import { monitorApi } from '@/api/monitor'
 
 const router = useRouter()
 const list = ref<any[]>([])
+const loading = ref(false)
+/** 当前是否带有筛选条件（用于区分「筛选无结果」与「没有数据」，docs/frontend.html 空状态） */
+const isFiltered = computed(() => !!(query.level || query.search || tab.value !== 'OPEN'))
+function clearFilter() {
+  query.search = ''
+  query.level = ''
+  tab.value = 'OPEN'
+  query.page = 1
+  load()
+}
 const total = ref(0)
 const counts = reactive<Record<string, number>>({ OPEN: 0, ACK: 0, RESOLVED: 0, ALL: 0 })
 const tab = ref('OPEN')
-const query = reactive({ page: 1, page_size: 10, search: '', level: '' })
+const query = reactive({ page: 1, page_size: 20, search: '', level: '' })
 
 const tabItems = computed<TabItem[]>(() => ([
   { key: 'OPEN', label: '未处理', cntClass: 'danger' }, { key: 'ACK', label: '已确认', cntClass: 'warn' },
@@ -30,10 +41,15 @@ const CH: Record<string, string[]> = { EMAIL: ['mail', '邮件'], WECOM: ['messa
 const chOf = (c: string) => CH[c.toUpperCase()] || ['bell', c]
 
 async function load() {
-  const data: any = await monitorApi.alerts({ ...query, tab: tab.value })
-  list.value = data.list
-  total.value = data.total
-  Object.assign(counts, data.counts || {})
+  loading.value = true
+  try {
+    const data: any = await monitorApi.alerts({ ...query, tab: tab.value })
+    list.value = data.list
+    total.value = data.total
+    Object.assign(counts, data.counts || {})
+  } finally {
+    loading.value = false
+  }
 }
 let searchTimer: number | null = null
 watch(() => query.search, () => {
@@ -93,7 +109,7 @@ onMounted(load)
         </select>
       </div>
       <div class="list-scroll">
-        <div v-if="list.length" class="tbl-wrap">
+        <div v-if="list.length && !loading" class="tbl-wrap">
           <table class="tbl">
             <thead>
               <tr>
@@ -122,7 +138,15 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-        <div v-else class="tbl-empty"><CIcon name="shield-check" /><div>暂无告警</div></div>
+        <ListState
+          v-else
+          :loading="loading"
+          :filtered="isFiltered"
+          icon="shield-check"
+          title="暂无告警"
+          desc="监控任务发现异常时会在这里出现"
+          @clear="clearFilter"
+        />
       </div>
       <Pager v-if="total" :total="total" :page="query.page" :page-size="query.page_size" @update:page="((query.page = $event), load())" />
     </section>

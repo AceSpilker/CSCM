@@ -1,19 +1,23 @@
 """任务中心接口（docs/api.html 任务）：列表 / 详情 / 轮询（logs 增量）/ 重试 / 取消。"""
-from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.common.exceptions import BizError, ParamInvalid
+from django.db.models import Count
+
+from apps.common.exceptions import BizError
 from apps.common.permissions import RbacPermission
 from apps.common.response import ok
-from django.db.models import Count
 from apps.cscm.models import SslTask
-from apps.cscm.tasks.framework import append_log, task_payload
+from apps.cscm.services.tasks import cancel_task, retry_task
+from apps.cscm.tasks.framework import accepted, task_payload
 
-FINAL = ("SUCCESS", "FAILED", "SKIPPED", "CANCELLED")
-RETRYABLE = ("FAILED",)
+
+def _task_counts(base) -> dict:
+    raw = {r["task_status"]: r["n"] for r in base.values("task_status").annotate(n=Count("id"))}
+    return {"ALL": sum(raw.values()), "ACTIVE": sum(raw.get(k, 0) for k in ("PENDING", "QUEUED", "RUNNING", "RETRYING")),
+            "SUCCESS": raw.get("SUCCESS", 0), "FAILED": raw.get("FAILED", 0), "DONE": raw.get("CANCELLED", 0) + raw.get("SKIPPED", 0)}
 
 
 class TaskViewSet(viewsets.ViewSet):
@@ -53,24 +57,25 @@ class TaskViewSet(viewsets.ViewSet):
             qs = qs.filter(create_time__range=(qp["start_time"], qp["end_time"]))
         page = _page(request, qs)
         items, total, page_no, page_size = page
-        raw = {r["task_status"]: r["n"] for r in base.values("task_status").annotate(n=Count("id"))}
-        counts = {"ALL": sum(raw.values()), "ACTIVE": sum(raw.get(k, 0) for k in ("PENDING", "QUEUED", "RUNNING", "RETRYING")),
-                  "SUCCESS": raw.get("SUCCESS", 0), "FAILED": raw.get("FAILED", 0), "DONE": raw.get("CANCELLED", 0) + raw.get("SKIPPED", 0)}
         return Response(ok({"list": [task_payload(t) for t in items],
-                            "total": total, "page": page_no, "page_size": page_size, "counts": counts}))
+                            "total": total, "page": page_no, "page_size": page_size, "counts": _task_counts(base)}))
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        """各状态数量（docs/api.html GET /tasks/summary/，供列表页签计数与侧栏角标）。"""
+        return Response(ok(_task_counts(SslTask.objects.all())))
 
     @action(detail=False, methods=["post"], url_path="retry_all")
     def retry_all(self, request):
-        """重试全部失败任务（原型「重试全部失败任务」）：逐个重新入队，重试计数归零。"""
+        """重试全部失败任务（原型「重试全部失败任务」）：为每个失败任务各建一条新任务，原任务保留。"""
         ids = list(SslTask.objects.filter(task_status="FAILED").order_by("id").values_list("id", flat=True))
-        n = 0
+        created = []
         for tid in ids:
             try:
-                self._retry_one(tid, request)
-                n += 1
+                created.append(retry_task(SslTask.objects.filter(pk=tid).first(), request.user).task_no)
             except BizError:
                 continue
-        return Response(ok({"count": n}, "TASK.ACCEPTED"), status=202)
+        return Response(ok({"count": len(created), "taskNos": created[:50]}, "TASK.ACCEPTED"), status=202)
 
     def retrieve(self, request, pk=None):
         task = SslTask.objects.filter(pk=pk).first()
@@ -88,58 +93,31 @@ class TaskViewSet(viewsets.ViewSet):
         data = task_payload(task, with_logs_after=after)
         return Response(ok({"logs": data["logs"], "taskStatus": task.task_status}))
 
-    def _retry_one(self, task_id: int, request) -> SslTask:
-        """重试单个失败任务：状态校验 → 重新入队（重试计数累加）。"""
-        task = SslTask.objects.filter(pk=task_id).first()
-        if not task:
-            raise err(404, "SYS.NOT_FOUND", "任务不存在")
-        if task.task_status not in RETRYABLE:
-            raise BizError(400, "TASK.NOT_RETRYABLE", "仅失败任务可重试")
-        if task.retry_count >= task.max_retry:
-            raise BizError(400, "TASK.RETRY_EXHAUSTED",
-                           f"已达到最大重试次数（{task.max_retry}），请人工排查后重试")
-        active = ("PENDING", "QUEUED", "RUNNING", "RETRYING")
-        dup = SslTask.objects.filter(task_type=task.task_type, task_status__in=active).first()
-        if dup:
-            raise BizError(3001, "TASK.ALREADY_RUNNING", "已有进行中的同类任务",
-                           data={"task_id": dup.id, "task_no": dup.task_no})
-        task.task_status = "QUEUED"
-        task.retry_count += 1
-        task.error_message = ""
-        task.error_code = ""
-        task.progress = 0
-        task.save(update_fields=["task_status", "retry_count", "error_message", "error_code", "progress", "update_time"])
-        append_log(task.id, f"人工重试（{getattr(request.user, 'username', '?')}）· 第 {task.retry_count} 次", level="WARN")
-        from celery import current_app
-
-        result = current_app.send_task(f"cscm.tasks.jobs.{task.task_type.lower()}",
-                                       args=[task.id], queue=task.queue)
-        task.celery_task_id = result.id
-        task.save(update_fields=["celery_task_id", "update_time"])
-        return task
-
     @action(detail=True, methods=["post"])
     def retry(self, request, pk=None):
-        """重试失败任务（docs：重试用原参数重新投递，计数累加）。"""
-        task = self._retry_one(int(pk), request)
-        return Response(ok(task_payload(task), "TASK.ACCEPTED"))
-
-    @action(detail=True, methods=["post"])
-    def cancel(self, request, pk=None):
+        """重试失败 / 已取消任务（docs：新建任务继承原参数，原任务保留）→ 202 + 新任务。"""
         task = SslTask.objects.filter(pk=pk).first()
         if not task:
             raise err(404, "SYS.NOT_FOUND", "任务不存在")
-        if task.task_status in FINAL:
-            raise BizError(400, "TASK.FINISHED", "任务已进入终态，不能取消")
-        if task.celery_task_id:
-            from celery import current_app
+        new = retry_task(task, request.user)
+        return accepted(new)
 
-            current_app.control.revoke(task.celery_task_id, terminate=False)
-        task.task_status = "CANCELLED"
-        task.end_time = timezone.now()
-        task.save(update_fields=["task_status", "end_time", "update_time"])
-        append_log(task.id, f"任务取消（{getattr(request.user, 'username', '?')}）", level="WARN")
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        """取消未执行的任务（PENDING / QUEUED / RETRYING）；RUNNING → 3003。"""
+        task = SslTask.objects.filter(pk=pk).first()
+        if not task:
+            raise err(404, "SYS.NOT_FOUND", "任务不存在")
+        cancel_task(task, request.user)
         return Response(ok(task_payload(task)))
+
+    @action(detail=True, methods=["get"])
+    def steps(self, request, pk=None):
+        """部署类任务的步骤记录（等同 deployments/{id}/steps/）。"""
+        task = SslTask.objects.filter(pk=pk).first()
+        if not task:
+            raise err(404, "SYS.NOT_FOUND", "任务不存在")
+        return Response(ok({"steps": task_payload(task, with_steps=True)["steps"]}))
 
 
 def _page(request, qs):

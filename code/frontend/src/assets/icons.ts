@@ -6,7 +6,7 @@ export const ICON_NAMES = [
   'x-circle', 'check-circle', 'alert-triangle', 'alert-circle', 'info', 'clock', 'send', 'layers', 'hard-drive',
   'box', 'zap', 'calendar', 'mail', 'link', 'external', 'more', 'edit', 'trash', 'play', 'pause', 'rollback',
   'eye', 'copy', 'logout', 'panel-left', 'hash', 'trending-up', 'trending-down', 'filter', 'sliders', 'plug',
-  'gauge', 'award', 'history', 'database', 'help', 'target', 'inbox', 'upload', 'log-out',
+  'gauge', 'award', 'history', 'database', 'help', 'target', 'inbox', 'upload', 'download', 'log-out',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]
@@ -15,7 +15,7 @@ export type IconName = (typeof ICON_NAMES)[number]
 export const MENU_ICONS: { group: string; names: string[] }[] = [
   { group: '概览', names: ['dashboard', 'activity', 'gauge', 'list-checks', 'layers'] },
   { group: '资源', names: ['server', 'globe', 'cloud', 'plug', 'link', 'box', 'hard-drive'] },
-  { group: '证书', names: ['shield', 'shield-check', 'award', 'lock', 'key', 'upload', 'refresh', 'calendar'] },
+  { group: '证书', names: ['shield', 'shield-check', 'award', 'lock', 'key', 'upload', 'download', 'refresh', 'calendar'] },
   { group: '监控', names: ['bell', 'clock', 'alert-triangle', 'check-circle', 'zap', 'target'] },
   { group: '日志', names: ['file-text', 'terminal', 'history', 'database', 'mail'] },
   { group: '系统', names: ['settings', 'users', 'id-card', 'sitemap', 'message', 'sliders'] },
