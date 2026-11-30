@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安全设计 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>安全设计</h1>
+  <p class="lead">这个平台集中保管了 DNS API Token、SSH 私钥和证书私钥，一旦失陷影响面是全部业务域名。本文按"凭证 → 通道 → 平台 → 业务服务器 → 审计 → 备份"的顺序说明每类资产怎么保护，以及在原方案 §22.3 安全红线上的具体落点。</p>
+
+  <h2>威胁模型与安全目标</h2>
+  <table>
+    <thead><tr><th>资产</th><th>泄露后果</th><th>保护手段</th></tr></thead>
+    <tbody>
+      <tr><td>DNS 服务商 API Token</td><td>攻击者可篡改解析、为任意域名签发证书</td><td>最小权限子账号 + AES-GCM 加密存储 + 仅在申请 / 续期任务中解密 + 轮换</td></tr>
+      <tr><td>SSH 私钥 / 口令</td><td>登录业务服务器</td><td>加密存储 + 受限 Shell + 仅 sudo 白名单脚本 + 来源 IP 限制</td></tr>
+      <tr><td>证书私钥</td><td>仿冒站点</td><td>不进数据库；Certbot 目录 0600；只分发给该证书所属的唯一服务器</td></tr>
+      <tr><td>ACME 账户密钥</td><td>冒用账户签发 / 撤销证书</td><td>Certbot 目录 0600；备份加密</td></tr>
+      <tr><td>主密钥文件</td><td>解密库内全部凭证</td><td>数据库之外单独存放；与数据库备份分开保管</td></tr>
+      <tr><td>平台账号</td><td>以上全部</td><td>沿用 Prism：JWT 轮换、登录失败锁定、验证码、TOTP、RBAC</td></tr>
+    </tbody>
+  </table>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-rose">信任边界</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-blue"><b>浏览器 / 运维人员</b><span>不可信输入：参数校验、权限校验、二次确认</span></div>
+          <span class="dg-h"><i>HTTPS + JWT</i></span>
+          <div class="dg-box dg-c-violet"><b>中央服务器（信任根）</b><span>凭证加密 · 任务执行 · 审计</span></div>
+          <span class="dg-h"><i>SSH · 指纹校验</i></span>
+          <div class="dg-box dg-c-green"><b>业务服务器</b><span>受限账号 · 白名单脚本 · 最小目录权限</span></div>
+        </div>
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>DNS 服务商</b><span>Hook / 官方插件 · 凭证不出中央服务器</span></div>
+          <span class="dg-h"><i>HTTPS API</i></span>
+          <div class="dg-box dg-c-violet"><b>中央服务器</b><span>业务服务器上不保存任何 DNS 凭证</span></div>
+          <span class="dg-h"><i>ACME</i></span>
+          <div class="dg-box dg-c-amber"><b>Let's Encrypt</b><span>默认 Staging；生产签发需显式选择</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>中央服务器是单点信任根：它被攻破等同于全部凭证被攻破。因此中央服务器本身要按生产级标准加固（见<a href="deployment.html">部署方案</a>），并且不做与证书管理无关的事情。</p>
+
+  <h2>凭证加密存储</h2>
+  <h3>哪些字段加密</h3>
+  <table>
+    <thead><tr><th>表</th><th>加密字段</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td><code>ssl_dns_provider</code></td><td><code>api_token</code> · <code>secret_key</code>（对称加密后存 JSON）</td><td>只存该服务商需要的字段；支持多版本以便回退</td></tr>
+      <tr><td><code>ssl_ssh_credential</code></td><td><code>private_key</code> · <code>password</code> · <code>passphrase</code></td><td>明文私钥永不落库、永不落日志</td></tr>
+      <tr><td><code>ssl_notification_channel</code></td><td><code>secret</code>（Webhook 密钥、邮箱密码、机器人 Token）</td><td>—</td></tr>
+      <tr><td><code>ssl_certificate</code></td><td>—</td><td>不保存私钥，只保存元数据；文件在 Certbot 目录</td></tr>
+    </tbody>
+  </table>
+
+  <h3>EncryptedTextField</h3>
+  <p>对称加密用 <code>cryptography</code> 的 AES-256-GCM：密文自带完整性校验，被篡改或被挪到别的行 / 列时解密直接失败。存储格式 <code>v1:&lt;kid&gt;:&lt;nonce&gt;:&lt;ciphertext+tag&gt;</code>（Base64），<code>kid</code> 标识用的是哪一版主密钥，为轮换留出空间。</p>
+  <pre><code>class EncryptedTextField(models.TextField):
+    """AAD = 表名:字段名:主键 —— 密文换到别的行或别的列都无法解密。"""
+
+    def pre_save(self, model_instance, add):
+        value = getattr(model_instance, self.attname)
+        if value in (None, ""):
+            return ""
+        box = SecretBox.for_write()                       # 当前生效的 kid
+        aad = f"{model_instance._meta.db_table}:{self.name}:{model_instance.pk}"
+        return box.encrypt(value, aad=aad)
+
+    def from_db_value(self, value, expression, connection):
+        if not value:
+            return ""
+        return SecretBox.decrypt(value, aad_from=expression, value=value)   # 按存储的 kid 选密钥</code></pre>
+  <div class="callout note">
+    <strong>新增记录时主键还不存在</strong>AAD 需要主键，而自增主键在 INSERT 之后才有。做法是在模型的 <code>save()</code> 里分两步：先以空值 INSERT 拿到主键，再用主键作为 AAD 加密并 UPDATE 这些字段。全程明文只在内存中存在，不会先以明文写库再改。
+  </div>
+  <pre><code>class SecretMixin:
+    SECRET_FIELDS: ClassVar[tuple[str, ...]] = ()
+
+    def save(self, *args, **kwargs):
+        if self.pk is None and self._state.adding:
+            plain = {f: getattr(self, f) for f in self.SECRET_FIELDS}
+            for f in self.SECRET_FIELDS:
+                setattr(self, f, "")                    # 占位
+            super().save(*args, **kwargs)               # INSERT，拿到主键
+            for f, v in plain.items():
+                setattr(self, f, v)
+            super().save(update_fields=list(self.SECRET_FIELDS))   # 加密后 UPDATE
+            return
+        super().save(*args, **kwargs)</code></pre>
+
+  <h3>主密钥管理</h3>
+  <ul>
+    <li>主密钥文件路径由 <code>CSCM_MASTER_KEY_FILE</code> 指定，权限 <code>0600</code>、属主为平台运行用户；内容 <code>kid:base64(32 字节)</code>，多个版本用逗号分隔，<b>第一个用于加密，全部可用于解密</b>。</li>
+    <li>生产环境放在 <code>/etc/cscm/master.key</code>，与数据库备份分开保管；开发环境放在 <code>backend/var/keys/master.key</code>，目录已被 <code>.gitignore</code> 排除。</li>
+    <li>轮换：在文件开头追加新的 <code>kid</code> → 执行 <code>manage.py rotate_secrets</code>（逐行解密再加密）→ 确认无解密失败后移除旧版本。轮换操作写审计日志。</li>
+    <li>主密钥丢失 = 库内凭证不可恢复，需要重新录入。所以主密钥必须有独立的离线备份（密码管理器或密封介质）。</li>
+  </ul>
+
+  <h3>读取与展示</h3>
+  <ul>
+    <li>任何接口都不返回明文凭证，只返回 <code>secret_masked</code>（末 4 位，如 <code>****k9Qz</code>）；更新时留空表示不修改。</li>
+    <li>解密只发生在 Celery 任务内部（申请、续期、部署、测试连接），Web 请求线程不解密凭证。</li>
+    <li>官方 Certbot DNS 插件需要的凭证文件写到 Certbot 配置目录下的临时路径（<code>0600</code>），命令结束后在 <code>finally</code> 中删除；出现异常时由下一次任务开始前的清理逻辑兜底。</li>
+    <li>证书私钥不提供任何查看 / 下载接口；<code>download</code> 只给 <code>fullchain.pem</code>。</li>
+  </ul>
+
+  <h2>SSH 安全</h2>
+  <h3>Host Key 严格校验</h3>
+  <ul>
+    <li>每台服务器登记 <code>host_key_fingerprint</code>（SHA256 格式）。连接时用自定义 <code>StrictFingerprintPolicy</code> 计算对端 Host Key 指纹并比对，不一致立即断开、任务置 FAILED（不可重试）、服务器置 ERROR 并发 CRITICAL 告警。<b>不使用 <code>AutoAddPolicy</code>，不写 known_hosts 自动信任。</b></li>
+    <li>指纹必须通过带外渠道核实：在目标机控制台执行 <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>，与平台"获取指纹"接口返回的值比对。该接口只是辅助，不替代人工核实。</li>
+    <li>修改已登记指纹属于高风险操作：需要 <code>confirm: true</code>、二次输入新指纹，并记审计日志（防止攻击者通过替换指纹完成中间人）。</li>
+    <li>只启用 Ed25519 / RSA-2048+ 主机密钥与现代算法套件；Paramiko 禁用弱算法（<code>disabled_algorithms</code> 去掉 3DES、CBC、SHA1 相关算法）。</li>
+  </ul>
+
+  <h3>业务服务器上的受限部署账号</h3>
+  <p>部署账号 <code>cscm-deploy</code> 遵循三个原则：<b>拿不到 Shell</b>、<b>只能执行固定命令</b>、<b>只能写固定目录</b>。由初始化脚本在业务服务器上创建（见<a href="deployment.html">部署方案</a>）：</p>
+  <table>
+    <thead><tr><th>控制点</th><th>配置</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td>密钥来源</td><td><code>authorized_keys</code>：<code>restrict,from="&lt;中央服务器IP&gt;" ssh-ed25519 …</code></td><td>只接受来自中央服务器的连接；<code>restrict</code> 关闭 PTY、端口转发、Agent 转发、X11</td></tr>
+      <tr><td>受限 Shell</td><td>登录 shell 为 <code>/usr/local/sbin/cscm-shell</code></td><td>只放行 SFTP 子系统、<code>sudo -n cscm-deploy &lt;子命令&gt;</code> 和几条只读探测命令，其余一律拒绝</td></tr>
+      <tr><td>sudo</td><td><code>cscm-deploy ALL=(root) NOPASSWD: /usr/local/sbin/cscm-deploy</code></td><td>唯一一条 sudo 规则；没有密码、没有通配符</td></tr>
+      <tr><td>目录</td><td><code>&lt;ssl_base_path&gt;/&lt;域名&gt;/</code> 属主 root、0755；其下 <code>.incoming/</code> 属主 <code>cscm-deploy</code>、0750</td><td>部署账号只能写暂存目录；证书版本目录与软链只能由 root 助手脚本操作</td></tr>
+      <tr><td>保留版本</td><td><code>releases/</code> 最多保留 5 个版本</td><td>回滚与清理</td></tr>
+    </tbody>
+  </table>
+  <pre><code>#!/bin/sh
+# /usr/local/sbin/cscm-shell —— 受限 Shell：sshd 以 `shell -c "&lt;command&gt;"` 调用
+[ "$1" = "-c" ] || { echo "cscm-shell: interactive login not allowed" &gt;&amp;2; exit 126; }
+set -f                                    # 关闭通配符展开
+cmd="$2"
+case "$cmd" in
+  internal-sftp|/usr/libexec/openssh/sftp-server|/usr/lib/openssh/sftp-server|\
+  /usr/lib/ssh/sftp-server)
+    exec "$cmd" ;;                        # SFTP 子系统：只能写入 .incoming/（按发行版路径调整）
+  "sudo -n /usr/local/sbin/cscm-deploy "*)
+    args=${cmd#*cscm-deploy }              # 去掉前缀，保留子命令与参数
+    exec /usr/bin/sudo -n /usr/local/sbin/cscm-deploy $args ;;
+  nginx\ -v|systemctl\ is-active\ nginx|df\ -P)
+    exec $cmd ;;                          # 只读探测：精确匹配，不做子串匹配
+  *) echo "cscm-shell: command not allowed" &gt;&amp;2; exit 126 ;;
+esac</code></pre>
+  <p>匹配全部是<b>精确匹配或固定前缀</b>，不做子串匹配（子串匹配会被 <code>nginx -v; rm -rf /</code> 这样的拼接绕过）；前缀放行的部署助手会逐个校验参数。sftp-server 的路径按发行版写死，避免上传一个同名可执行文件再执行。</p>
+  <p>助手脚本 <code>/usr/local/sbin/cscm-deploy</code>（属主 root、0755）只接受固定子命令，参数逐一用正则校验后才拼接，绝不接收路径或命令片段：</p>
+  <table>
+    <thead><tr><th>子命令</th><th>参数</th><th>对应部署步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>install</code></td><td><code>&lt;域名&gt; &lt;task_id&gt; &lt;版本&gt; &lt;sha256_fullchain&gt; &lt;sha256_privkey&gt;</code></td><td>校验和 → 公私钥配对 → 设权限属主 → 移入 <code>releases/&lt;版本&gt;/</code></td></tr>
+      <tr><td><code>switch</code></td><td><code>&lt;域名&gt; &lt;版本&gt;</code></td><td>原子切换 <code>current</code></td></tr>
+      <tr><td><code>rollback</code></td><td><code>&lt;域名&gt;</code></td><td>切回上一个版本</td></tr>
+      <tr><td><code>nginx-test</code> · <code>nginx-reload</code></td><td>—</td><td><code>nginx -t</code> / <code>systemctl reload nginx</code></td></tr>
+      <tr><td><code>cleanup</code></td><td><code>&lt;域名&gt; [keep]</code></td><td>删除旧版本与残留暂存目录</td></tr>
+      <tr><td><code>status</code></td><td><code>&lt;域名&gt;</code></td><td>当前版本、权限、属主、磁盘占用（只读）</td></tr>
+    </tbody>
+  </table>
+  <p>平台侧与之一一对应：<code>RemoteCommand</code> 枚举中的每一项都映射到上述子命令或只读探测，不存在"任意命令"入口；所有远程路径必须匹配 <code>^&lt;ssl_base_path&gt;/[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)*$</code>，其中"域名"段由已校验的证书主域名生成。</p>
+
+  <h2>平台自身安全</h2>
+  <h3>沿用 Prism 的基线</h3>
+  <ul>
+    <li>认证：SimpleJWT（access 2 小时 / refresh 7 天，轮换 + 黑名单）、登录失败锁定、图形验证码、TOTP 两步验证、在线用户强退；API Token（<code>plt_</code> 前缀，只显示一次，<code>ro</code> / <code>rw</code> 范围）供脚本调用。</li>
+    <li>授权：<code>RbacPermission</code> 服务端校验三段式权限串；数据范围（dept / 本人）沿用 Prism。</li>
+    <li>审计：<code>OperationLogMiddleware</code> 自动记录所有写请求（含 <code>trace_id</code>）；敏感请求体字段（密码、Token、私钥）在入库前脱敏。</li>
+    <li>基础：<code>DEBUG=False</code>、<code>ALLOWED_HOSTS</code> 白名单、CORS 白名单、安全响应头、接口限流、<code>.env</code> 不入库。</li>
+  </ul>
+  <h3>CSCM 增加的控制</h3>
+  <table>
+    <thead><tr><th>风险</th><th>控制</th></tr></thead>
+    <tbody>
+      <tr><td>命令 / 路径注入</td><td>Certbot 用 <code>subprocess.run(list)</code> 调用（不经 shell）；域名、lineage、版本号在进入命令前用严格正则校验；远程命令只走白名单枚举</td></tr>
+      <tr><td>SSRF</td><td>"获取指纹"与健康检查只允许连接已登记的服务器地址；私网 / 回环 / 链路本地地址默认拒绝，管理网段通过配置 <code>security.allow_cidrs</code> 放行；该接口需要 <code>resource:server:create</code> 权限并记审计</td></tr>
+      <tr><td>越权签发</td><td>默认 ACME 环境 Staging；选择 Production 需要再次确认，并且只有 <code>cert:certificate:issue</code> 权限的用户可以提交；预检拒绝非本账号 Zone 的域名，防止替他人域名申请</td></tr>
+      <tr><td>速率限制</td><td>强制续期需 <code>confirm: true</code>；同一组域名 7 天内签发次数在预检中提示；<code>certbot renew</code> 每天两次的计划由 Certbot 自身判断是否到期，不会重复签发</td></tr>
+      <tr><td>敏感信息进日志</td><td><code>Redactor</code> 统一过滤 PEM 私钥块与 <code>password / token / secret / private_key / passphrase / access_key</code> 字段；单元测试覆盖</td></tr>
+      <tr><td>Certbot 目录被读取</td><td><code>CSCM_CERTBOT_CONFIG_DIR</code> 权限 <code>0700</code>、属主为平台运行用户；不通过 Nginx 对外暴露，不放入任何静态目录</td></tr>
+      <tr><td>Redis 中的任务日志</td><td>任务日志先写 Redis 缓冲，内容已脱敏；缓冲键设置 24 小时过期</td></tr>
+      <tr><td>依赖供应链</td><td>依赖版本锁定（<code>uv.lock</code> / pip-tools）；Certbot 独立 venv；CI 中运行 <code>pip-audit</code></td></tr>
+      <tr><td>配置泄露</td><td><code>.env</code> 与 <code>backend/var/</code> 加入 <code>.gitignore</code>；仓库中只保留 <code>.env.example</code>（占位符）</td></tr>
+    </tbody>
+  </table>
+
+  <h2>权限模型</h2>
+  <table>
+    <thead><tr><th>角色</th><th>定位</th><th>关键权限</th><th>明确不具备</th></tr></thead>
+    <tbody>
+      <tr><td>超级管理员</td><td>平台负责人</td><td>全部</td><td>—</td></tr>
+      <tr><td>系统管理员</td><td>管账号和系统配置</td><td>用户 / 角色 / 菜单 / 系统配置 / 通知渠道 / 全部查看</td><td>申请、续期、部署、回滚、凭证轮换</td></tr>
+      <tr><td>证书管理员</td><td>管证书生命周期</td><td>证书申请 / 续期 / 部署 / 回滚 / 检测；服务器、域名、DNS 服务商维护；凭证轮换</td><td>用户与角色管理、定时任务配置</td></tr>
+      <tr><td>运维人员</td><td>看状态、处理告警</td><td>全部查看；任务重试 / 取消；告警确认；手动触发检测；测试连接</td><td>申请 / 续期 / 部署 / 回滚；资源增删改；凭证</td></tr>
+      <tr><td>普通查看用户</td><td>只读</td><td>查看</td><td>任何写操作；凭证掩码以外的信息</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>高风险操作单独授权：强制续期、凭证轮换、修改 Host Key 指纹、删除服务器、删除 DNS 服务商、归档证书，都需要对应权限 + 二次确认，并记审计。</li>
+    <li>通知渠道中的 Webhook 地址属于敏感配置（可被用来外发数据），只有 <code>notify:channel:manage</code> 可改。</li>
+  </ul>
+
+  <h2>审计与可追溯</h2>
+  <table>
+    <thead><tr><th>记录</th><th>内容</th><th>保留</th></tr></thead>
+    <tbody>
+      <tr><td>操作日志（<code>sys_operation_log</code>）</td><td>谁、何时、从哪个 IP、对哪个接口做了什么；证书操作附带对象名称</td><td>≥ 180 天</td></tr>
+      <tr><td>任务与步骤（<code>ssl_task</code> · <code>ssl_task_log</code> · <code>ssl_deployment_step</code>）</td><td>每次签发 / 续期 / 部署 / 回滚的完整过程，含触发方式（计划 / 手动 / Hook）与操作人</td><td>≥ 180 天（日志明细 90 天）</td></tr>
+      <tr><td>登录日志</td><td>沿用 Prism</td><td>≥ 180 天</td></tr>
+      <tr><td>通知记录</td><td>每条告警发给了谁、是否成功</td><td>90 天</td></tr>
+    </tbody>
+  </table>
+  <p>审计表只增不改不删（应用层不提供删除接口），由保留任务按时间归档；<code>trace_id</code> 贯穿"请求 → 任务 → 远程步骤"，排障时可以用一个 ID 串起全部记录。</p>
+
+  <h2>备份与恢复</h2>
+  <table>
+    <thead><tr><th>对象</th><th>内容</th><th>方式</th><th>注意</th></tr></thead>
+    <tbody>
+      <tr><td>MySQL</td><td>全部表（含加密后的凭证字段）</td><td><code>mysqldump --single-transaction</code> 每日一次 + binlog；由框架任务 <code>system.backup</code> 执行</td><td>备份文件不含明文凭证，但含密文；仍需按敏感数据保管</td></tr>
+      <tr><td>Certbot 目录</td><td>lineage（证书 + 私钥）、账户密钥、续期配置</td><td>每日 <code>tar</code> 后用 <code>age</code> / <code>openssl enc</code> 加密再上传</td><td><b>明文私钥，必须加密备份</b></td></tr>
+      <tr><td>主密钥文件</td><td><code>master.key</code></td><td>密码管理器或密封介质，离线保存</td><td>与数据库备份分开存放，避免一起泄露</td></tr>
+      <tr><td>平台配置</td><td><code>.env</code>（去密钥）、Nginx 网关配置、Hook 脚本</td><td>纳入配置仓库</td><td>—</td></tr>
+      <tr><td>业务服务器</td><td>Nginx 配置、<code>releases/</code> 目录</td><td>变更前自动备份（原方案要求）</td><td>部署不修改 Nginx 配置，只在切换软链前备份 <code>current</code> 指向</td></tr>
+    </tbody>
+  </table>
+  <h3>恢复顺序</h3>
+  <ol>
+    <li>恢复数据库（最近一次全量 + binlog 到故障点）。</li>
+    <li>恢复 Certbot 目录（保持 <code>0700</code>）与 Hook 脚本。</li>
+    <li>恢复主密钥文件，执行 <code>manage.py check_secrets</code> 验证所有密文可解密。</li>
+    <li>执行一次 <code>certificates.verify_all</code> 与 <code>monitoring.check_https</code>，比对库内元数据、lineage 文件与线上证书三者是否一致；不一致的以线上为准人工处理。</li>
+    <li>如中央服务器更换了 IP，逐台更新业务服务器 <code>authorized_keys</code> 的 <code>from=</code> 限制。</li>
+  </ol>
+
+  <h2>与原方案安全红线的对应</h2>
+  <table>
+    <thead><tr><th>红线（§22.3）</th><th>落点</th></tr></thead>
+    <tbody>
+      <tr><td>不得使用真实业务域名进行未经授权的证书申请</td><td>默认 Staging；Production 需显式选择 + 确认 + 权限；预检校验 Zone 归属</td></tr>
+      <tr><td>不得覆盖仍有效的证书 / 不得在不同服务器间共享同一私钥</td><td>一张证书只绑定一台服务器（<code>server_id</code>），域名必须解析到同一台；域名未被归档证书占用才可申请</td></tr>
+      <tr><td>业务服务器上不得保存 DNS 服务商凭证</td><td>DNS 验证全部由中央服务器完成，业务服务器只接收证书文件</td></tr>
+      <tr><td>不得关闭 SSH Host Key 验证</td><td><code>StrictFingerprintPolicy</code>；指纹不符即断开并告警；修改指纹需二次确认</td></tr>
+      <tr><td>不得将敏感凭证写入普通日志</td><td><code>Redactor</code> + 审计请求体脱敏 + 测试覆盖</td></tr>
+      <tr><td>不得在 Web API 中执行任意远程 Shell 命令</td><td><code>RemoteCommand</code> 白名单 + 受限 Shell + 单一 sudo 助手脚本</td></tr>
+      <tr><td>不得无限重试失败任务</td><td>可重试 / 不可重试错误分类，退避 5 → 15 → 60 分钟，最多 3 次</td></tr>
+      <tr><td>修改生产配置前必须备份</td><td>部署不修改 Nginx 配置；切换前记录 <code>current</code> 指向并保留全部版本目录；回滚不依赖备份文件</td></tr>
+      <tr><td>正式环境操作必须经过用户授权</td><td>RBAC + 二次确认 + 审计；Production 环境的申请、部署、回滚均记录操作人</td></tr>
+    </tbody>
+  </table>
+
+  <h2>上线前安全检查清单</h2>
+  <ul>
+    <li>主密钥文件权限 0600，且不在任何仓库、备份脚本输出目录中。</li>
+    <li>数据库中抽查 <code>ssl_dns_provider.api_token</code>、<code>ssl_ssh_credential.private_key</code> 均为 <code>v1:</code> 开头密文。</li>
+    <li>全量日志（应用日志、任务日志、审计日志）中搜索 <code>PRIVATE KEY</code> 无结果。</li>
+    <li>所有业务服务器 <code>authorized_keys</code> 含 <code>restrict,from=</code>；用部署账号尝试 <code>ssh … whoami</code> 被拒绝。</li>
+    <li>人为篡改一台测试服务器的 Host Key，确认连接被拒绝且产生 CRITICAL 告警。</li>
+    <li><code>DEBUG=False</code>，<code>/api/schema/</code> 在生产关闭或仅内网可达。</li>
+    <li>从业务服务器上无法读取任何 DNS 凭证；中央服务器上 <code>.env</code> 权限 0600。</li>
+    <li>完成一次恢复演练（数据库 + Certbot 目录 + 主密钥）并记录耗时。</li>
+  </ul>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

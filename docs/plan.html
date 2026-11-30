@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实施计划与待确认 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>实施计划与待确认</h1>
+  <p class="lead">实施按"先资源、再申请、再部署、再自动化、再监控"的顺序推进，每个阶段结束都有可在界面上演示的成果。工作量是单人（后端 + 前端）的粗估，用于排期参考。需要你拍板的事项统一列在<a href="#pending">文末</a>，不阻塞前两个阶段的开工。</p>
+
+  <h2>阶段划分</h2>
+  <table>
+    <thead><tr><th>阶段</th><th>内容</th><th>阶段成果（可演示）</th><th>涉及文档</th><th>估算</th></tr></thead>
+    <tbody>
+      <tr><td>0 · 脚手架落地</td><td>基于 Prism 初始化工程；接入 NAS（MySQL <code>cscm_dev</code>、Redis DB 9）；<code>.env</code> 与 <code>.env.example</code>；主密钥生成；迁移；登录、RBAC、动态菜单；<code>sys_menu</code> / 角色初始数据；队列与 Beat 骨架；前端布局骨架（<code>PageShell</code> / <code>CardShell</code>，Grid 铺满 + 局部滚动）</td><td>能登录，左侧菜单与原型一致，权限矩阵可配置，<code>readyz</code> 通过</td><td>architecture · dev-environment · modules · frontend</td><td>3–4 天</td></tr>
+      <tr><td>1 · 资源管理</td><td>服务器与 SSH 凭证（加密存储、掩码、测试连接、Host Key 严格校验）；域名与解析检测；DNS 服务商与适配器注册表、凭证测试与轮换；仪表盘静态部分</td><td>能登记服务器并测试连接，指纹不符时被拒绝并告警；服务商凭证测试通过</td><td>database · backend · security</td><td>5–6 天</td></tr>
+      <tr><td>2 · 证书申请</td><td><code>cert_engine</code>（Certbot 客户端、DNS 适配器、x509）；任务框架（<code>ssl_task</code>、日志、重试 / 取消、补偿）；三步向导与预检；任务中心页面；首批两家服务商适配</td><td>Staging 环境完成一次 DNS-01 申请，任务详情能看到步骤与日志，失败任务可重试</td><td>workflows · backend · api</td><td>8–10 天</td></tr>
+      <tr><td>3 · 部署与回滚</td><td>业务服务器初始化脚本（受限 Shell、sudo 助手）；部署编排 11 步；步骤记录；健康检查；回滚；部署记录与详情抽屉；本地容器联调</td><td>对测试机部署成功；人为让 <code>nginx -t</code> 失败，验证自动回滚且线上证书不受影响</td><td>workflows · security · deployment</td><td>8–10 天</td></tr>
+      <tr><td>4 · 自动续期</td><td>Beat 计划（每日两次 <code>certbot renew</code>、补偿、清理）；Deploy Hook；手动续期与强制续期；自动续期配置页；定时任务页</td><td>续期后自动触发部署；未到窗口的手动续期记为 SKIPPED</td><td>workflows · database-ops</td><td>5–6 天</td></tr>
+      <tr><td>5 · 监控告警</td><td>到期扫描与级别重算；HTTPS 健康检查；服务器监控；告警去重 / 静默 / 恢复通知；通知渠道与路由规则</td><td>制造一张临期证书，10 分钟内收到告警并可确认 / 关闭</td><td>modules · database-ops</td><td>6–7 天</td></tr>
+      <tr><td>6 · 日志、系统与上线</td><td>日志检索页；审计；保留期清理；备份与恢复演练；安全清单逐项验证；并发与性能测试；生产部署与试点纳管</td><td>安全清单全部通过，恢复演练有记录，首批站点由平台纳管</td><td>security · deployment · frontend</td><td>6–8 天</td></tr>
+    </tbody>
+  </table>
+  <p>合计约 41–51 人天。阶段 2 与阶段 3 之间存在依赖（部署任务需要申请产出的 lineage），但界面部分可以并行；阶段 5 的告警依赖阶段 2 的任务框架，可提前做告警模型。</p>
+
+  <h2>每个阶段的完成定义</h2>
+  <ul>
+    <li>后端：接口有 OpenAPI 注解；权限映射完整；关键 service 有单元测试（加密、脱敏、状态机、预检规则、Host Key 校验必须覆盖）。</li>
+    <li>前端：页面与原型一致（布局、颜色、状态标签、空 / 错 / 加载态）；主区铺满、无整体滚动、表格无横向滚动条（按 <a href="frontend.html#layout">布局约束</a>的验收清单逐页核对）；权限串与后端一致；无控制台报错。</li>
+    <li>联调：在 NAS 环境下走通该阶段的主流程与至少一条失败分支。</li>
+    <li>文档：接口或表结构有变化时同步更新设计文档。</li>
+  </ul>
+
+  <h2>验收标准</h2>
+  <table>
+    <thead><tr><th>类别</th><th>标准</th><th>验证方式</th></tr></thead>
+    <tbody>
+      <tr><td>证书申请</td><td>DNS-01 方式为单域名与多域名（SAN）签发成功；Staging / Production 可切换；重复申请同一组域名被拒绝</td><td>阶段 2 演示</td></tr>
+      <tr><td>部署</td><td>11 步全部留痕；<code>nginx -t</code> 或重载失败时自动回滚，线上保持旧证书；健康检查能识别证书未生效</td><td>阶段 3 故障注入</td></tr>
+      <tr><td>自动续期</td><td>到期前自动续期并部署；续期失败按 5 → 15 → 60 分钟重试，最多 3 次后告警；不会无限重试</td><td>阶段 4 模拟失败</td></tr>
+      <tr><td>监控告警</td><td>到期级别按 30 / 15 / 7 / 1 天重算；告警去重与静默生效；恢复后收到恢复通知</td><td>阶段 5 演示</td></tr>
+      <tr><td>权限</td><td>五个内置角色的权限矩阵与设计一致；无权限的接口调用返回 403；所有写操作有审计记录</td><td>接口测试</td></tr>
+      <tr><td>安全红线</td><td>原方案 §22.3 的每一条都有对应控制并经过验证（见<a href="security.html">安全设计</a>的红线对照表与上线清单）</td><td>上线清单</td></tr>
+      <tr><td>可靠性</td><td>broker 消息丢失后任务能被补偿重投；Redis 不可用时接口不产生孤儿任务</td><td>阶段 4 故障注入</td></tr>
+      <tr><td>性能</td><td>列表接口在 1 万张证书 / 10 万条任务的规模下 P95 &lt; 500 ms；仪表盘聚合 &lt; 1 s</td><td>阶段 6 压测</td></tr>
+      <tr><td>可恢复</td><td>从备份恢复数据库 + Certbot 目录 + 主密钥后，<code>check_secrets</code> 全部通过且能继续续期</td><td>恢复演练</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="pending">待确认事项</h2>
+  <table>
+    <thead><tr><th>#</th><th>事项</th><th>影响</th><th>当前设计采用的默认</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>生产环境拓扑</b>：中央服务器部署在哪里（云主机 / 内网）？业务服务器是否能被中央服务器直连，还是需要经过跳板 / NAT？</td><td>决定 SSH 连接方式（直连 / ProxyJump）与网络放通清单</td><td>按直连设计；跳板模式作为 <code>ssh_proxy</code> 可选字段预留</td></tr>
+      <tr><td>2</td><td><b>生产数据服务</b>：MySQL / Redis 用独立实例还是继续共用？</td><td>Redis 淘汰策略影响任务可靠性；共享实例有互相影响的风险</td><td>生产使用独立 Redis 并设为 <code>noeviction</code>；开发继续用 NAS</td></tr>
+      <tr><td>3</td><td><b>时区</b>：CSCM 使用 <code>USE_TZ = True</code>（UTC 存储，按 Asia/Shanghai 展示），与 Prism 默认的 <code>False</code> 不同</td><td>Prism 中与时间相关的工具函数需要做兼容验证</td><td>保持 True；阶段 0 用 Prism 的 <code>timezone_compat</code> 跑一遍回归</td></tr>
+      <tr><td>4</td><td><b>NAS Redis DB 7 / 8</b>：实测各有一批 <code>uamp:*</code> 键，但 NAS 文档写 UAMP 使用 DB 6。这两库是 UAMP 的实际占用吗？</td><td>影响后续项目认领 DB 号</td><td>CSCM 使用 DB 9，已在 NAS 文档登记备注，不改动 7 / 8</td></tr>
+      <tr><td>5</td><td><b>首批 DNS 服务商</b>：需要支持哪些？是否有可用于联调的测试账号 / 测试域名？</td><td>决定阶段 2 的适配器范围</td><td>首批：Cloudflare（官方插件）+ 阿里云（Hook）；DNSPod、华为云、Route 53 列为后续</td></tr>
+      <tr><td>6</td><td><b>业务服务器差异</b>：证书根目录是否统一为 <code>/etc/nginx/ssl</code>？Nginx 重载方式是否统一为 <code>systemctl reload nginx</code>？发行版有哪些？</td><td>初始化脚本适配范围；每台服务器可单独配置</td><td>按 Debian / Ubuntu 与 RHEL 系两大类适配，逐台可覆盖</td></tr>
+      <tr><td>7</td><td><b>CDN / 反向代理后的健康检查</b>：部分域名经过 CDN，中央服务器看到的指纹不是源站证书</td><td>健康检查判定策略</td><td>默认严格比对指纹；这类域名手动设为"仅连通性"模式</td></tr>
+      <tr><td>8</td><td><b>存量证书</b>：现有服务器上未到期的证书是否需要导入平台统一展示？</td><td>当前设计不含"上传 / 导入证书"，存量证书在到期前由平台重新签发替换</td><td>不导入；如需要，作为阶段 6 之后的增量（只读登记元数据 + 文件）</td></tr>
+      <tr><td>9</td><td><b>实时推送</b>：任务进度用轮询还是 WebSocket？</td><td>前端复杂度与服务器资源</td><td>V1 轮询（2 秒）；Prism 已有 WS 通道，后续可平滑切换</td></tr>
+      <tr><td>10</td><td><b>通知渠道</b>：首期需要哪些？</td><td>阶段 5 的渠道适配器数量</td><td>邮件 + 企业微信 + 钉钉 + 通用 Webhook；Telegram、站内信列为后续</td></tr>
+      <tr><td>11</td><td><b>测试 / 预发环境</b>：是否存在独立于 NAS 的测试环境？</td><td>上线前验证路径</td><td>按"一台测试机 + NAS 数据服务"规划</td></tr>
+      <tr><td>12</td><td><b>平台自身域名与证书</b>：平台用什么域名访问？其证书如何管理？</td><td>网关配置</td><td>首次手动签发，不依赖平台自身纳管</td></tr>
+    </tbody>
+  </table>
+
+  <h2>风险与应对</h2>
+  <table>
+    <thead><tr><th>风险</th><th>影响</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>Let's Encrypt 速率限制（同组域名每周 5 张）</td><td>联调期间反复申请导致被限速</td><td>开发一律 Staging；强制续期需确认；预检提示本周剩余额度</td></tr>
+      <tr><td>DNS 传播时间差异大</td><td>申请耗时长或超时</td><td>按服务商配置传播等待；轮询权威 NS 而非递归缓存；超时归为可重试</td></tr>
+      <tr><td>业务服务器已有账号 / 权限体系复杂</td><td>初始化脚本需要逐台调整</td><td>脚本幂等、参数化；先在测试机跑通；每台服务器可覆盖目录与重载方式</td></tr>
+      <tr><td>共享 NAS Redis 淘汰任务消息</td><td>任务停留在 QUEUED</td><td>补偿任务每 5 分钟重投；任务按 <code>task_id</code> 幂等</td></tr>
+      <tr><td>Prism <code>USE_TZ=False</code> 的兼容问题</td><td>时间显示偏差 8 小时</td><td>阶段 0 专项回归；出参统一格式化</td></tr>
+      <tr><td>Health Check 误判（CDN、SNI 多证书）</td><td>误回滚</td><td>健康检查带 SNI；严格模式比对指纹；支持按证书降级为仅连通性</td></tr>
+      <tr><td>Certbot 版本升级带来行为变化</td><td>命令参数或输出格式变化</td><td>镜像内固定版本；升级前跑 Staging 回归；解析输出时不依赖易变文案</td></tr>
+      <tr><td>范围蔓延（导入、迁移、多租户等）</td><td>延期</td><td>待确认事项逐条定稿后再进入对应阶段；增量需求排到阶段 6 之后</td></tr>
+    </tbody>
+  </table>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

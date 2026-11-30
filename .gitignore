@@ -1,0 +1,26 @@
+# 环境变量与密钥（只保留 .env.example）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+master.key
+
+# 本地运行时目录（Certbot lineage 含私钥）
+var/
+backend/var/
+uploads/
+*.sqlite3
+
+# 依赖与构建产物
+.venv/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+*.swp

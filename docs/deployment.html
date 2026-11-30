@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部署方案 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>部署方案</h1>
+  <p class="lead">平台有两种角色的机器：一台中央服务器（运行平台全部组件），以及若干被管理的业务服务器（只放一个受限部署账号和证书目录）。本文说明中央服务器怎么部署、业务服务器怎么初始化、首次上线步骤，以及升级与回滚。开发环境的拓扑见<a href="dev-environment.html">开发环境（NAS）</a>。</p>
+
+  <h2>环境与角色</h2>
+  <table>
+    <thead><tr><th>环境</th><th>中央服务器</th><th>数据服务</th><th>业务服务器</th><th>ACME</th></tr></thead>
+    <tbody>
+      <tr><td>开发（dev）</td><td>开发机本机（Django 8010 + Worker + Beat + Vite 3007）</td><td>NAS：MySQL <code>cscm_dev</code>、Redis DB 9</td><td>本地 Docker 容器（可选）</td><td>Staging</td></tr>
+      <tr><td>测试 / 预发（待确认）</td><td>一台内网虚机或云主机，按本文的 compose 部署</td><td>NAS 或独立实例</td><td>1～2 台测试机</td><td>Staging</td></tr>
+      <tr><td>生产</td><td>独立主机（建议 2C4G 以上），仅开放 80 / 443，SSH 只允许跳板机</td><td>MySQL（独立实例或云数据库）；Redis 独立实例、<code>noeviction</code></td><td>全部业务服务器</td><td>Production</td></tr>
+    </tbody>
+  </table>
+  <div class="callout note">
+    <strong>生产数据服务</strong>开发阶段按要求全部使用 NAS。生产环境的 MySQL / Redis 放在哪里、是否独立，属于<a href="plan.html">待确认事项</a>；本文按"独立实例"编写，结论变化时只需调整 <code>.env</code>。
+  </div>
+
+  <h2>中央服务器组件</h2>
+  <table>
+    <thead><tr><th>容器 / 进程</th><th>职责</th><th>关键配置</th></tr></thead>
+    <tbody>
+      <tr><td><code>nginx</code>（网关）</td><td>平台自身 HTTPS、前端静态资源、<code>/api</code> 反向代理</td><td>80 / 443 对外；安全头、限流、<code>/api/schema/</code> 仅内网</td></tr>
+      <tr><td><code>backend</code></td><td>Django API（Gunicorn / Daphne，监听 8000，仅容器网络）</td><td><code>DEBUG=False</code>、<code>ALLOWED_HOSTS</code>、<code>.env</code></td></tr>
+      <tr><td><code>worker-heavy</code></td><td>Celery：<code>-Q heavy --concurrency=2</code>（证书申请 / 续期 / 部署 / 回滚）</td><td>挂载 Certbot 目录与主密钥；容器内含 Certbot 独立 venv</td></tr>
+      <tr><td><code>worker-io</code></td><td>Celery：<code>-Q io --concurrency=4</code>（检测、通知）</td><td>挂载主密钥（解密凭证）</td></tr>
+      <tr><td><code>worker-default</code></td><td>Celery：<code>-Q default --concurrency=2</code>（扫描、补偿、维护）</td><td>挂载备份目录</td></tr>
+      <tr><td><code>beat</code></td><td>Celery Beat（<code>django_celery_beat</code> 的 DatabaseScheduler）</td><td>计划存 MySQL，无需挂载调度文件</td></tr>
+      <tr><td><code>frontend</code></td><td><code>dist/</code> 静态文件，由 nginx 托管</td><td>构建产物随镜像发布，<code>/api</code> 同源</td></tr>
+    </tbody>
+  </table>
+  <p>Certbot 以<b>容器内的独立 venv</b>（<code>/opt/certbot</code>）形式打进 <code>worker-heavy</code> 镜像，与 Django 的依赖互不影响；Deploy Hook 脚本在同一容器内通过 <code>manage.py certbot_deploy_hook</code> 回调平台代码，不需要额外的网络入口。沿用 Prism 的 <code>deploy/docker-compose.yml</code> 结构，在此基础上增加 <code>worker-heavy</code> / <code>worker-io</code> / <code>worker-default</code> 三个服务与两个数据卷：</p>
+  <pre><code>volumes:
+  cscm-certbot:        # CSCM_CERTBOT_CONFIG_DIR：lineage（含私钥）、账户密钥、续期配置
+  cscm-keys:           # CSCM_MASTER_KEY_FILE 所在目录
+
+services:
+  worker-heavy:
+    &lt;&lt;: *worker-base
+    command: celery -A config worker -Q heavy --concurrency=2 -l info
+    volumes:
+      - cscm-certbot:/var/lib/cscm/letsencrypt
+      - cscm-keys:/etc/cscm/keys:ro
+    environment:
+      CSCM_CERTBOT_BIN: /opt/certbot/bin/certbot
+      CSCM_CERTBOT_CONFIG_DIR: /var/lib/cscm/letsencrypt/config
+      CSCM_HOOKS_DIR: /var/lib/cscm/letsencrypt/hooks</code></pre>
+  <ul>
+    <li>两个数据卷权限 <code>0700</code>，属主为容器内运行用户；<code>docker volume inspect</code> 可确认挂载点，备份脚本从这里打包。</li>
+    <li>Certbot 的 Staging 与 Production 账户都注册在同一配置目录下（不同子目录），切换环境不需要重建卷。</li>
+    <li>平台自身的 HTTPS 证书不依赖本平台（避免"自己管自己"的循环）：首次用 Certbot 手动签发，之后由系统定时任务 <code>certbot renew</code> 的系统级 cron 续期，或等平台上线后再纳管。</li>
+  </ul>
+
+  <h2>业务服务器初始化</h2>
+  <p>每台业务服务器只需执行一次 <code>scripts/bootstrap-business-server.sh</code>（以 root 执行，幂等，可重复运行），脚本做以下事情：</p>
+  <table>
+    <thead><tr><th>步骤</th><th>动作</th><th>产物</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>检查前置条件：OpenSSH、Nginx、<code>sudo</code>、<code>setfacl</code> 可用；记录发行版</td><td>不满足则退出并提示</td></tr>
+      <tr><td>2</td><td>创建账号 <code>cscm-deploy</code>（无密码、无 sudo 组），登录 shell 指向 <code>/usr/local/sbin/cscm-shell</code></td><td>/etc/passwd 条目</td></tr>
+      <tr><td>3</td><td>写入 <code>authorized_keys</code>（平台部署公钥）并加 <code>restrict,from="&lt;中央IP&gt;"</code></td><td>~/.ssh/authorized_keys（0600）</td></tr>
+      <tr><td>4</td><td>安装受限 Shell <code>cscm-shell</code> 与助手脚本 <code>cscm-deploy</code>（root，0755）</td><td>/usr/local/sbin/ 两个文件</td></tr>
+      <tr><td>5</td><td>写入 sudoers：<code>/etc/sudoers.d/cscm-deploy</code>（唯一一条规则，<code>visudo -c</code> 校验）</td><td>0440</td></tr>
+      <tr><td>6</td><td>创建证书根目录 <code>&lt;ssl_base_path&gt;</code>（root，0755）</td><td>目录</td></tr>
+      <tr><td>7</td><td>打印主机 Host Key 指纹，供在平台登记时核对</td><td>终端输出</td></tr>
+    </tbody>
+  </table>
+  <p>脚本不改 Nginx 配置、不重启 Nginx，也不触碰服务器上已有的证书；已有站点是否切换到 <code>current/</code> 软链由运维按站点逐个决定（见<a href="security.html">安全设计</a>的目录布局）。</p>
+  <div class="callout tip">
+    <strong>部署公钥</strong>平台用一把专用的 Ed25519 密钥（存放在 <code>ssl_ssh_credential</code>，加密存储）登录所有业务服务器。公钥由初始化脚本的 <code>--authorized-key</code> 参数传入；换钥时先在平台新增凭证并测试，再逐台替换 <code>authorized_keys</code>。
+  </div>
+
+  <h2>首次上线步骤</h2>
+  <ol>
+    <li><b>准备中央服务器</b>：创建目录与数据卷，放置 <code>.env</code>（<code>0600</code>），执行 <code>manage.py generate_master_key</code> 生成主密钥并立刻做离线备份。</li>
+    <li><b>启动与初始化</b>：<code>docker compose up -d backend</code> → <code>migrate</code> → <code>init_data</code>（内置角色、菜单、权限、9 个定时任务、系统配置默认值）→ 创建第一个超级管理员并开启 TOTP。</li>
+    <li><b>安装 Hook</b>：<code>manage.py install_hooks</code>，检查 <code>CSCM_HOOKS_DIR</code> 下脚本权限为 <code>0700</code>。</li>
+    <li><b>注册 ACME 账户</b>：先用 Staging 走通全流程，再注册 Production 账户（<code>certbot register</code>，邮箱取 <code>CSCM_ACME_EMAIL</code>）。</li>
+    <li><b>录入 DNS 服务商</b>：添加服务商、填入最小权限 Token、执行"测试"；必要时"轮换"以确认多版本可用。</li>
+    <li><b>接入业务服务器</b>：逐台执行初始化脚本 → 平台登记（地址、端口、<code>ssl_base_path</code>、重载方式、Host Key 指纹）→ 录入部署凭证 → "测试连接" → "检测"。</li>
+    <li><b>录入域名</b>：导入或逐条添加，执行"检测解析"确认指向正确的服务器。</li>
+    <li><b>试点证书</b>：选一个低风险站点，Staging 申请 → 部署 → 回滚演练各一次；确认无误后 Production 申请并部署。</li>
+    <li><b>启用自动化</b>：开启自动续期计划与 Deploy Hook；开启到期扫描、HTTPS 检查、告警与通知渠道；配置保留期清理与备份任务。</li>
+    <li><b>纳管其余站点</b>：按域名分批申请 / 部署，每批观察一天；存量证书在到期前由平台续期替换，不做强制覆盖。</li>
+    <li><b>上线检查</b>：完成<a href="security.html">安全设计</a>的上线前清单与一次恢复演练，记录耗时。</li>
+  </ol>
+
+  <h2>Nginx 网关配置要点</h2>
+  <pre><code>server {
+    listen 443 ssl http2;
+    server_name cscm.example.com;
+
+    ssl_certificate     /etc/nginx/ssl/cscm/current/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/cscm/current/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location /api/ {
+        limit_req zone=cscm_api burst=40 nodelay;
+        proxy_pass http://backend:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location /api/schema/ { allow 10.0.0.0/8; deny all; proxy_pass http://backend:8000; }
+    location / { root /usr/share/nginx/html; try_files $uri $uri/ /index.html; }
+}</code></pre>
+  <ul>
+    <li>请求体上限 2 MB（平台没有大文件上传），<code>client_max_body_size 2m</code>。</li>
+    <li>业务服务器的 Nginx 站点配置把证书路径指向 <code>&lt;ssl_base_path&gt;/&lt;域名&gt;/current/{fullchain,privkey}.pem</code>；平台在证书详情页提供该段配置供复制。</li>
+  </ul>
+
+  <h2>升级与回滚</h2>
+  <table>
+    <thead><tr><th>步骤</th><th>做法</th></tr></thead>
+    <tbody>
+      <tr><td>发布前</td><td>备份数据库；确认迁移向后兼容（只加列 / 加表 / 加索引，删列放到下一版）</td></tr>
+      <tr><td>发布</td><td>拉取新镜像 → <code>migrate</code> → 依次重启 <code>backend</code>、<code>worker-*</code>、<code>beat</code>（Beat 最后重启，避免重复调度）→ 发布前端</td></tr>
+      <tr><td>验证</td><td><code>readyz</code>、登录、仪表盘、提交一个检测任务并确认完成</td></tr>
+      <tr><td>回滚</td><td>切回上一版镜像并重启；因迁移向后兼容，无需回滚数据库。涉及 Celery 任务签名变更时，先排空队列再发布</td></tr>
+      <tr><td>Certbot 升级</td><td>在镜像构建阶段固定版本并跑一遍 Staging 回归；不在运行中的容器里升级</td></tr>
+    </tbody>
+  </table>
+
+  <h2>日常运维</h2>
+  <ul>
+    <li>健康检查：<code>/healthz</code>（进程存活）与 <code>/readyz</code>（数据库、Redis、主密钥可读）接入监控。</li>
+    <li>日志：容器日志按 100 MB 轮转保留 14 天；应用日志中按 <code>trace_id</code> 检索。</li>
+    <li>容量：关注 Certbot 目录与备份目录的磁盘占用（每张证书不足 20 KB，增长主要来自备份）；Redis 内存使用率超过 70% 时告警。</li>
+    <li>任务：平台"任务管理"页查看失败任务与补偿记录；Worker 无心跳超过 5 分钟告警。</li>
+    <li>密钥轮换：DNS Token 建议每 90 天轮换一次；SSH 部署密钥每年；主密钥按安全事件或年度轮换。</li>
+  </ul>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

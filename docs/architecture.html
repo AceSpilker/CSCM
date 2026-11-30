@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>总体架构 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>总体架构</h1>
+  <p class="lead">CSCM 采用中央管理架构：一台中央服务器承担全部管理、调度与证书操作，业务服务器只负责接收证书并运行 Nginx。本文给出组件划分、三条关键链路、部署拓扑与代码结构映射。</p>
+
+  <h2>架构总览</h2>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-blue">用户</div>
+      <div class="dg-layer-body">
+        <div class="dg-row"><div class="dg-box dg-c-blue"><b>管理员浏览器</b><span>Vue 3 + Element Plus 管理前端</span></div></div>
+        <div class="dg-v"><i>HTTPS 443</i></div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-blue">接入</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-blue"><b>Nginx 网关</b><span>静态资源 · 反向代理 /api/</span></div>
+        </div>
+        <div class="dg-v"><i>127.0.0.1:8000</i></div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">应用</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>Django REST API</b><span>认证 · RBAC · 业务 CRUD · 创建任务</span></div>
+          <div class="dg-box dg-c-violet"><b>WebSocket（可选）</b><span>任务进度推送</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">异步</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>Celery Beat</b><span>续期检查 · 监控扫描 · 备份</span></div>
+          <div class="dg-box dg-c-amber"><b>Celery Worker</b><span>heavy · io · default 队列</span></div>
+        </div>
+        <div class="dg-v"><i>任务领取 · 进度回写</i></div>
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>Certbot</b><span>certonly / renew · 独立 venv</span></div>
+          <div class="dg-box dg-c-amber"><b>DNS 适配器</b><span>官方插件 / Hook 脚本</span></div>
+          <div class="dg-box dg-c-amber"><b>SSH 分发服务</b><span>SFTP · 白名单命令</span></div>
+          <div class="dg-box dg-c-amber"><b>监控与通知</b><span>到期扫描 · HTTPS 检测 · 告警</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-green">数据</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-green"><b>MySQL 8.x</b><span>业务数据 · 任务 · 日志（唯一真相源）</span></div>
+          <div class="dg-box dg-c-green"><b>Redis</b><span>任务队列 · 分布式锁 · 进度缓存</span></div>
+          <div class="dg-box dg-c-green"><b>Certbot 目录</b><span>证书 · 私钥 · ACME 账户</span></div>
+          <div class="dg-box dg-c-green"><b>密钥文件</b><span>凭证加密主密钥（0600）</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-blue">外部</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box"><b>Let's Encrypt ACME</b><span>Staging / Production</span></div>
+          <div class="dg-box"><b>DNS 服务商 API</b><span>_acme-challenge TXT 记录</span></div>
+          <div class="dg-box dg-c-blue"><b>业务服务器 A / B / C</b><span>SSH 22 · Nginx · /etc/nginx/ssl</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>组件职责</h2>
+  <table>
+    <thead><tr><th>组件</th><th>职责</th><th>不做什么</th></tr></thead>
+    <tbody>
+      <tr><td>Web 前端</td><td>页面渲染、表单校验、按任务编号轮询进度、权限按钮控制</td><td>不直接接触任何凭证明文与私钥</td></tr>
+      <tr><td>Django API</td><td>认证与 RBAC、资源 CRUD、参数校验、创建 <code>ssl_task</code> 并投递 Celery、聚合仪表盘统计</td><td>不在请求内同步执行 Certbot / SSH 等耗时操作</td></tr>
+      <tr><td>Celery Beat</td><td>按 django-celery-beat 中的计划触发续期检查、到期扫描、服务器 / HTTPS 检测、补偿部署、备份与清理</td><td>不执行业务逻辑本身</td></tr>
+      <tr><td>Celery Worker（heavy 队列，并发 2）</td><td>证书申请、续期、强制续期；SSH 分发、完整性校验、切换软链、Nginx 检查与重载、健康检查、回滚</td><td>Certbot 操作由全局锁串行化；部署并发由信号量限制（默认 3）</td></tr>
+      <tr><td>Celery Worker（io 队列，并发 4）</td><td>服务器连接、DNS 解析、证书有效性、HTTPS 健康检查；邮件、企业微信、钉钉、Telegram、站内通知的发送与重试</td><td>都是秒级短任务</td></tr>
+      <tr><td>Celery Worker（default 队列，并发 2）</td><td>到期扫描、告警去重、任务补偿、保留期清理、备份</td><td>—</td></tr>
+      <tr><td>Certbot</td><td>ACME 账户、订单、DNS-01 验证、签发与续期判断；通过 Deploy Hook 通知平台</td><td>不负责分发</td></tr>
+      <tr><td>DNS 适配层</td><td>凭证测试、TXT 记录增删查、传播等待；屏蔽不同服务商 API 差异</td><td>凭证不出中央服务器</td></tr>
+      <tr><td>SSH 分发服务</td><td>Host Key 校验、SFTP 上传、远程白名单脚本执行、输出采集</td><td>不接受来自 Web 的任意命令</td></tr>
+      <tr><td>业务服务器</td><td>接收证书、保存版本目录、运行 Nginx；部署账号仅限证书目录与 Nginx 检查 / 重载</td><td>不安装 Certbot、不保存 DNS 凭证、不执行申请逻辑</td></tr>
+    </tbody>
+  </table>
+
+  <h2>关键链路</h2>
+  <h3>链路一：证书申请（手动触发）</h3>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">同步</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>申请向导</b><span>域名 · 服务器 · 服务商 · 环境</span></div>
+          <span class="dg-h"><i>POST /certificates/</i></span>
+          <div class="dg-box dg-c-violet"><b>API 预检</b><span>格式 · 重复覆盖 · 凭证 · SSH</span></div>
+          <span class="dg-h"><i>写库 + 入队</i></span>
+          <div class="dg-box dg-c-violet"><b>返回 202</b><span>task_id · task_no</span></div>
+        </div>
+        <div class="dg-v"><i>前端按 task_no 轮询</i></div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">异步</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>certbot certonly</b><span>DNS-01 · --cert-name</span></div>
+          <span class="dg-h"><i>签发</i></span>
+          <div class="dg-box dg-c-amber"><b>x509 解析</b><span>序列号 · 指纹 · 有效期 · SAN</span></div>
+          <span class="dg-h"><i>入库</i></span>
+          <div class="dg-box dg-c-amber"><b>创建部署任务</b><span>heavy 队列</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>接口立即返回，页面跳转到任务详情，按 2～3 秒间隔轮询 <code>GET /tasks/{id}/</code> 展示步骤进度与日志。</p>
+
+  <h3>链路二：自动续期</h3>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">调度</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>Celery Beat</b><span>每日 03:17 与 15:17</span></div>
+          <span class="dg-h"><i>触发</i></span>
+          <div class="dg-box dg-c-amber"><b>certbot renew</b><span>仅到期的 lineage 被续期</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">回调</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>Deploy Hook</b><span>$RENEWED_LINEAGE</span></div>
+          <span class="dg-h"><i>manage.py</i></span>
+          <div class="dg-box dg-c-violet"><b>重新解析证书</b><span>更新序列号与到期时间</span></div>
+          <span class="dg-h"><i>auto_deploy</i></span>
+          <div class="dg-box dg-c-violet"><b>创建部署任务</b><span>heavy 队列</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p><code>certbot renew</code> 在没有证书需要续期时同样以 0 退出，因此"是否真的续期"只以 Deploy Hook 被调用为准（每张续期成功的证书触发一次）。手动续期未进入窗口时，任务记为 SKIPPED 并说明原因。</p>
+
+  <h3>链路三：部署与回滚</h3>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">Worker</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>获取锁</b><span>证书级 + 服务器级</span></div>
+          <span class="dg-h"><i>SSH</i></span>
+          <div class="dg-box dg-c-amber"><b>上传临时文件</b><span>.incoming/&lt;task&gt;/</span></div>
+          <span class="dg-h"><i>校验</i></span>
+          <div class="dg-box dg-c-amber"><b>SHA-256 · 公钥匹配 · 权限</b><span>644 / 600</span></div>
+        </div>
+        <div class="dg-v"><i>写入 releases/&lt;时间戳&gt;/</i></div>
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>切换 current</b><span>原子替换软链</span></div>
+          <span class="dg-h"><i>检查</i></span>
+          <div class="dg-box dg-c-amber"><b>nginx -t</b><span>失败 → 回滚</span></div>
+          <span class="dg-h"><i>通过</i></span>
+          <div class="dg-box dg-c-amber"><b>nginx -s reload</b><span>—</span></div>
+          <span class="dg-h"><i>验证</i></span>
+          <div class="dg-box dg-c-amber"><b>HTTPS 健康检查</b><span>指纹比对 · 失败 → 回滚</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>完整步骤、每一步的失败处理与状态机见 <a href="workflows.html">核心流程与状态机</a>。</p>
+
+  <h2>部署拓扑与端口</h2>
+  <table>
+    <thead><tr><th>节点</th><th>部署组件</th><th>监听端口</th><th>访问限制</th></tr></thead>
+    <tbody>
+      <tr><td>中央服务器</td><td>Nginx、前端静态资源、Django（Daphne / Gunicorn）、Celery Worker ×3 队列、Celery Beat、Certbot（独立 venv）</td><td>443 / 80（对外）；8000（仅本机）</td><td>管理后台仅对运维网段开放；SSH 仅允许跳板机</td></tr>
+      <tr><td>数据库（生产）</td><td>MySQL 8.0+（InnoDB · utf8mb4）</td><td>3306</td><td>仅中央服务器可访问，不对公网开放</td></tr>
+      <tr><td>缓存 / 队列（生产）</td><td>Redis（requirepass）</td><td>6379</td><td>仅中央服务器可访问，不对公网开放</td></tr>
+      <tr><td>业务服务器 ×N</td><td>sshd、Nginx、业务应用、证书目录</td><td>22（SSH）；80 / 443（业务）</td><td>SSH 仅允许中央服务器的部署公钥；不额外开放端口</td></tr>
+      <tr><td>出站访问（中央服务器）</td><td>ACME API、DNS 服务商 API、业务服务器 SSH、SMTP / 机器人 Webhook</td><td>—</td><td>需要出站 HTTPS 与 DNS:53（查询 TXT 传播）</td></tr>
+    </tbody>
+  </table>
+  <div class="callout note">
+    <strong>开发环境</strong>开发与联调阶段，MySQL 与 Redis 使用局域网 NAS 上的共享实例（192.168.5.88），资源认领与连接信息见 <a href="dev-environment.html">开发环境（NAS）</a>。NAS 仅用于开发测试，不作为测试或生产环境。
+  </div>
+
+  <h2>代码结构映射</h2>
+  <p>下表把原设计文档第十三章的目录映射到 Prism 的落位；左列为原设计文档中的名称，右列为本项目的实际路径。</p>
+  <pre><code>cscm/
+├── frontend/
+│   └── src/
+│       ├── api/business/            # server.ts · domain.ts · dnsProvider.ts · certificate.ts · task.ts …
+│       ├── views/business/          # dashboard/ server/ domain/ dns-provider/ certificate/ deployment/
+│       │                            # task/ automation/ monitoring/ log/ notification/
+│       ├── components/business/     # ArtCertStatusTag · ArtExpiryBar · ArtTaskConsole · ArtDnsProviderLogo …
+│       ├── composables/business/    # useTaskPolling · useExpiryLevel · usePermissionCodes
+│       └── (其余目录沿用 Prism：router store utils/http locales …)
+├── backend/
+│   ├── config/                      # settings/{base,dev,test,prod}.py · celery.py · urls.py
+│   ├── apps/
+│   │   ├── business/
+│   │   │   ├── cert_engine/         # 领域服务（不依赖 HTTP）
+│   │   │   │   ├── certbot/         # CertbotClient · lineage 管理 · Deploy Hook 入口
+│   │   │   │   ├── dns/             # DnsProviderAdapter · 各服务商适配器 · Hook 脚本
+│   │   │   │   ├── ssh/             # SshTransport · Host Key 策略 · 远程脚本
+│   │   │   │   ├── nginx/           # nginx -t / reload / 状态
+│   │   │   │   ├── x509/            # 证书解析 · 公钥匹配 · 指纹
+│   │   │   │   └── deploy/          # 部署编排 · 回滚 · 健康检查
+│   │   │   ├── servers/  domains/  dns_providers/  certificates/
+│   │   │   ├── deployments/  tasks/  monitoring/  notifications/
+│   │   │   │                        # 每个 = models · serializers · views · urls · tasks · tests
+│   │   │   └── dashboard/           # 统计聚合（无模型）
+│   │   └── (框架层，只读：common system auth files ws tasks)
+│   └── requirements/{base,dev,prod}.txt
+├── deploy/
+│   ├── hooks/                       # deploy-hook.sh · dns-auth.py · dns-cleanup.py
+│   ├── scripts/                     # bootstrap.sh · business-server-init.sh · backup.sh · restore.sh
+│   ├── nginx/  systemd/  docker/
+├── docs/                            # 本文档中心
+├── prototype/                       # 高保真原型（纯静态）
+└── .env.example</code></pre>
+  <table>
+    <thead><tr><th>原设计文档</th><th>本项目落位</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/users</code>、<code>apps/system</code></td><td>框架层 <code>apps/auth</code> + <code>apps/system</code></td><td>用户、角色、菜单权限、参数配置、登录日志直接复用</td></tr>
+      <tr><td><code>apps/audit_logs</code></td><td>框架层 <code>OperationLogMiddleware</code></td><td>写请求自动审计，不单独建 app；补充证书操作的语义化描述</td></tr>
+      <tr><td><code>apps/tasks</code></td><td>框架层 <code>apps/tasks</code>（定时任务管理）+ <code>business/tasks</code>（<code>ssl_task</code> 查询与重试 / 取消）</td><td>调度配置与任务执行记录分属两层</td></tr>
+      <tr><td><code>services/*</code></td><td><code>apps/business/cert_engine/*</code></td><td>保持"不把证书操作堆在 View 里"的约束</td></tr>
+      <tr><td><code>frontend/src/views/*</code></td><td><code>frontend/src/views/business/*</code></td><td>路由由后端菜单动态下发</td></tr>
+    </tbody>
+  </table>
+
+  <h2>环境规划</h2>
+  <table>
+    <thead><tr><th>环境</th><th>位置</th><th>数据与中间件</th><th>ACME</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td>dev</td><td>本机（macOS）</td><td>NAS：MySQL <code>cscm_dev</code> · Redis DB 9</td><td>Staging</td><td>开发自测、联调</td></tr>
+      <tr><td>test</td><td>待确认</td><td>待确认（独立实例或独立库）</td><td>Staging</td><td>端到端验证：申请、续期、分发、回滚</td></tr>
+      <tr><td>prod</td><td>中央服务器</td><td>独立 MySQL · Redis（不对公网开放）</td><td>Production</td><td>正式运行</td></tr>
+    </tbody>
+  </table>
+  <p>三套环境通过 <code>DJANGO_SETTINGS_MODULE</code> 切换配置，密钥只存在于各自的 <code>.env</code>；配置项清单见 <a href="dev-environment.html">开发环境</a> 与 <a href="deployment.html">部署方案</a>。</p>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

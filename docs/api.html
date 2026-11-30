@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 接口 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>API 接口</h1>
+  <p class="lead">CSCM 的接口完全沿用 Prism 的接口规范（统一响应体、分页、认证、RBAC 声明），本文只列 CSCM 新增的资源与业务错误码。认证、用户、角色、菜单、字典、系统配置、定时任务管理等接口直接复用 Prism，不再重复定义。</p>
+
+  <h2>通用约定</h2>
+  <table>
+    <thead><tr><th>项目</th><th>约定</th></tr></thead>
+    <tbody>
+      <tr><td>前缀</td><td><code>/api/v1/</code> + 复数资源名 + 结尾斜杠，例如 <code>/api/v1/certificates/</code></td></tr>
+      <tr><td>响应体</td><td><code>{code, msgCode, data}</code>；成功 <code>code = 0</code>；不返回文案，前端按 <code>msgCode</code> 取 i18n 文案（dev 环境附带 <code>msg</code> 便于联调）</td></tr>
+      <tr><td>分页</td><td>入参 <code>page</code>（从 1 开始）、<code>page_size</code>（默认 20，最大 100）；出参 <code>data = {list, total, page, page_size}</code></td></tr>
+      <tr><td>排序</td><td><code>ordering=&lt;field&gt;</code>，前缀 <code>-</code> 表示倒序；只允许白名单字段</td></tr>
+      <tr><td>过滤</td><td>列表接口用查询参数表达精确 / 范围过滤，<code>search</code> 为关键字模糊匹配；时间范围统一 <code>start_time</code> / <code>end_time</code>（闭区间）</td></tr>
+      <tr><td>认证</td><td><code>Authorization: Bearer &lt;access token&gt;</code>；access 2 小时、refresh 7 天，轮换 + 黑名单，沿用 Prism <code>/api/v1/auth/refresh/</code></td></tr>
+      <tr><td>权限</td><td>每个 ViewSet 的 <code>rbac_permissions</code> 映射声明三段式权限串；服务端为准，前端隐藏按钮只是体验优化</td></tr>
+      <tr><td>时间</td><td>入库 UTC（<code>USE_TZ = True</code>），出参统一 <code>YYYY-MM-DD HH:mm:ss</code>，按 <code>Asia/Shanghai</code> 展示</td></tr>
+      <tr><td>校验</td><td>参数错误返回 HTTP 422 + <code>SYS.PARAM_INVALID</code>，字段级错误放 <code>data.errors[]</code>（<code>field</code> + <code>msgCode</code>）</td></tr>
+      <tr><td>HTTP 状态</td><td>沿用 Prism：可预期的业务错误（BizError）返回 <b>HTTP 200 + 业务码</b>；401 / 403 / 404 / 422 / 429 / 500 与 HTTP 状态对齐；异步受理返回 202</td></tr>
+      <tr><td>OpenAPI</td><td>Prism 已接入 drf-spectacular，<code>/api/schema/</code> 自动生成，<code>/api/schema/docs/</code> 在线调试</td></tr>
+    </tbody>
+  </table>
+
+  <h3>异步接口：HTTP 202 + 任务号</h3>
+  <p>所有会触发 Celery 任务的接口（申请、续期、部署、回滚、检测、重试）统一返回 <b>HTTP 202</b>，响应体只带任务标识，前端随后轮询任务接口：</p>
+  <pre><code>HTTP/1.1 202 Accepted
+{"code": 0, "msgCode": "TASK.ACCEPTED",
+ "data": {"task_id": 31, "task_no": "T20261130103015123", "task_type": "CERT_ISSUE"}}</code></pre>
+  <ul>
+    <li>轮询：<code>GET /api/v1/tasks/{id}/</code>，运行中每 2 秒一次，进入终态（SUCCESS / FAILED / SKIPPED / CANCELLED）后停止；日志用 <code>GET /api/v1/tasks/{id}/logs/?after_id=</code> 增量拉取。</li>
+    <li>幂等：同一对象同一类型的任务在活动状态（PENDING / QUEUED / RUNNING / RETRYING）时再次提交，返回 <code>3001 TASK.ALREADY_RUNNING</code>。</li>
+    <li>需要二次确认的操作（部署、强制续期、回滚）请求体必须带 <code>confirm: true</code>，否则返回 <code>3009 COMMON.CONFIRM_REQUIRED</code>；只影响"是否弹确认框"，不替代权限校验。</li>
+  </ul>
+
+  <h2>错误码</h2>
+  <p>Prism 通用段（1000–1999）直接复用，CSCM 业务错误码使用 <b>3000–3999</b> 段，msgCode 在 Prism 的 <code>apps/common/msg_codes.py</code> 中集中登记（加 <code># CSCM</code> 分组），前端按 msgCode 渲染文案。</p>
+  <table>
+    <thead><tr><th>code</th><th>msgCode</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td><code>COMMON.SUCCESS</code></td><td>成功</td></tr>
+      <tr><td>401 / 403 / 404 / 422 / 429 / 500</td><td><code>AUTH.TOKEN_EXPIRED</code> 等</td><td>沿用 Prism（与 HTTP 状态对齐）</td></tr>
+      <tr><td>1001</td><td><code>COMMON.CONFLICT</code> 等</td><td>沿用 Prism：业务规则拒绝</td></tr>
+      <tr><td>3001</td><td><code>TASK.ALREADY_RUNNING</code></td><td>同类型任务正在执行，<code>data.task_id</code> 指向进行中的任务</td></tr>
+      <tr><td>3002</td><td><code>TASK.NOT_RETRYABLE</code></td><td>任务不可重试（非 FAILED / CANCELLED、重试次数已用尽或错误类型不可重试）</td></tr>
+      <tr><td>3003</td><td><code>TASK.NOT_CANCELLABLE</code></td><td>任务已开始执行，不能取消</td></tr>
+      <tr><td>3004</td><td><code>CERT.DOMAIN_ALREADY_COVERED</code></td><td>域名已被另一张未归档证书覆盖</td></tr>
+      <tr><td>3005</td><td><code>CERT.DOMAIN_NOT_SAME_SERVER</code></td><td>同一张证书的域名必须解析到同一台服务器</td></tr>
+      <tr><td>3006</td><td><code>CERT.HAS_ACTIVE_DEPLOYMENT</code></td><td>存在生效中的部署，需先处理部署后才能删除</td></tr>
+      <tr><td>3007</td><td><code>CERT.PRECHECK_FAILED</code></td><td>申请前预检未通过（<code>data.errors[]</code> 给出逐项原因）</td></tr>
+      <tr><td>3008</td><td><code>SERVER.HOST_KEY_MISMATCH</code></td><td>SSH Host Key 指纹与登记值不一致，连接被拒绝</td></tr>
+      <tr><td>3009</td><td><code>COMMON.CONFIRM_REQUIRED</code></td><td>缺少二次确认参数</td></tr>
+      <tr><td>3010</td><td><code>SERVER.HAS_RELATIONS</code></td><td>服务器仍关联凭证、部署或域名</td></tr>
+      <tr><td>3011</td><td><code>DNS.CREDENTIAL_INVALID</code></td><td>DNS 服务商凭证测试失败</td></tr>
+      <tr><td>3012</td><td><code>DNS.ZONE_NOT_MATCHED</code></td><td>凭证账号下找不到该域名的解析 Zone</td></tr>
+      <tr><td>3013</td><td><code>DEPLOY.SERVER_OFFLINE</code></td><td>目标服务器 SSH 不通，拒绝创建部署任务</td></tr>
+      <tr><td>3014</td><td><code>RESOURCE.STATUS_INVALID</code></td><td>对象状态不允许该操作（已归档、ERROR 等）</td></tr>
+      <tr><td>3015</td><td><code>SYSTEM.REDIS_UNAVAILABLE</code></td><td>Redis 不可用，任务未投递、事务已回滚</td></tr>
+    </tbody>
+  </table>
+  <pre><code>// HTTP 422 字段级错误
+{"code": 422, "msgCode": "SYS.PARAM_INVALID",
+ "data": {"errors": [{"field": "domains", "msgCode": "SYS.PARAM_INVALID"}]}}
+
+// HTTP 200 + 业务码（Prism 约定：可预期的业务错误用 HTTP 200，前端按 code / msgCode 分支）
+{"code": 3004, "msgCode": "CERT.DOMAIN_ALREADY_COVERED",
+ "data": {"detail": "api.example.com 已被证书「example.com」覆盖", "cert_id": 12}}</code></pre>
+
+  <h2>与 Prism 路由的衔接</h2>
+  <table>
+    <thead><tr><th>能力</th><th>处理方式</th></tr></thead>
+    <tbody>
+      <tr><td>登录 / 刷新 / 用户信息</td><td>直接复用 <code>/api/v1/auth/*</code></td></tr>
+      <tr><td>用户 · 角色 · 菜单 · 字典 · 系统配置</td><td>直接复用 <code>/api/v1/system/users/</code>、<code>/roles/</code>、<code>/menus/</code>、<code>/dict-*/</code>、<code>/configs/</code></td></tr>
+      <tr><td>操作日志 / 登录日志</td><td>直接复用 <code>/api/v1/system/operation-logs/</code>、<code>/login-logs/</code>，CSCM 的证书操作由 <code>OperationLogMiddleware</code> 自动记录</td></tr>
+      <tr><td>定时任务管理</td><td>直接复用 <code>/api/v1/monitor/tasks/</code>（ScheduledTaskViewSet），前端"定时任务"页映射到这里</td></tr>
+      <tr><td>Prism 通用异步状态 <code>/api/v1/tasks/&lt;task_id&gt;/</code></td><td>与 CSCM 的 <code>/api/v1/tasks/</code> 前缀冲突。CSCM 以自己的 <code>TaskViewSet</code> 取代该路由（返回字段是其超集），在 <code>config/api_v1.py</code> 中移除原 <code>AsyncTaskStatusView</code> 那一行</td></tr>
+      <tr><td>CSCM 业务路由</td><td>统一在 <code>apps/business/cscm/urls.py</code> 注册，由 <code>config/api_v1.py</code> 以 <code>path("", include(...))</code> 挂载</td></tr>
+    </tbody>
+  </table>
+
+  <h2>仪表盘</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/dashboard/overview/</code></td><td><code>dashboard:overview:view</code></td><td>证书总数、各到期级别数量、服务器在线数、30 天任务成功率、失败任务、待处理告警</td></tr>
+      <tr><td><code>GET /api/v1/dashboard/trend/?days=30</code></td><td><code>dashboard:overview:view</code></td><td>签发 / 续期 / 部署 / 失败的按日计数</td></tr>
+    </tbody>
+  </table>
+
+  <h2>服务器与 SSH 凭证</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/servers/</code></td><td><code>resource:server:view</code></td><td>过滤：<code>status</code>、<code>ssh_status</code>、<code>nginx_reload_method</code>、<code>search</code></td></tr>
+      <tr><td><code>POST /api/v1/servers/</code></td><td><code>resource:server:create</code></td><td>新建；<code>host_key_fingerprint</code> 必填（前端"获取指纹"调用 <code>fingerprint</code> 接口）</td></tr>
+      <tr><td><code>GET|PATCH|DELETE /api/v1/servers/{id}/</code></td><td><code>view</code> / <code>update</code> / <code>delete</code></td><td>删除为逻辑删除；存在关联时返回 <code>3010</code></td></tr>
+      <tr><td><code>POST /api/v1/servers/fingerprint/</code></td><td><code>resource:server:create</code></td><td>同步：只做 SSH 握手并返回 Host Key 指纹（不登录），供登记时核对</td></tr>
+      <tr><td><code>POST /api/v1/servers/{id}/test-connection/</code></td><td><code>resource:server:check</code></td><td>同步（≤ 10 秒）：登录并执行 <code>NGINX_VERSION</code>、<code>DISK_USAGE</code>，返回连通性与版本</td></tr>
+      <tr><td><code>POST /api/v1/servers/{id}/check/</code> · <code>check-nginx/</code></td><td><code>resource:server:check</code></td><td>202：SERVER_CHECK / NGINX_CHECK，回写 <code>ssh_status</code>、<code>nginx_status</code>、磁盘与目录权限</td></tr>
+      <tr><td><code>GET /api/v1/servers/{id}/health-checks/</code></td><td><code>resource:server:view</code></td><td>最近 N 次检测结果</td></tr>
+      <tr><td><code>GET|POST /api/v1/servers/{id}/credentials/</code></td><td><code>resource:server:view</code> / <code>update</code></td><td>SSH 凭证列表与新增；列表只返回用户名、认证方式、<code>secret_masked</code>（末 4 位）</td></tr>
+      <tr><td><code>PATCH|DELETE /api/v1/servers/{id}/credentials/{cid}/</code></td><td><code>resource:server:update</code></td><td>更新（留空表示不修改）、删除（逻辑删除）</td></tr>
+      <tr><td><code>POST /api/v1/servers/{id}/credentials/{cid}/test/</code></td><td><code>resource:server:check</code></td><td>同步：用该凭证测试登录</td></tr>
+      <tr><td><code>GET /api/v1/servers/{id}/deployments/</code></td><td><code>cert:deployment:view</code></td><td>该服务器上的部署记录</td></tr>
+    </tbody>
+  </table>
+
+  <h2>域名与 DNS 服务商</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/domains/</code></td><td><code>resource:domain:view</code></td><td>过滤：<code>server_id</code>、<code>provider_id</code>、<code>check_status</code>、<code>search</code></td></tr>
+      <tr><td><code>POST /api/v1/domains/</code> · <code>GET|PATCH|DELETE /{id}/</code></td><td><code>create</code> / <code>view</code> / <code>update</code> / <code>delete</code></td><td>域名 CRUD；已被证书占用的域名不能删除（<code>3010</code>）</td></tr>
+      <tr><td><code>POST /api/v1/domains/{id}/check/</code> · <code>POST /domains/check-all/</code></td><td><code>resource:domain:check</code></td><td>202：DNS_CHECK，回写解析结果与 <code>check_status</code></td></tr>
+      <tr><td><code>GET /api/v1/dns-providers/</code></td><td><code>resource:dnsProvider:view</code></td><td>卡片列表；不含凭证明文，只返回 <code>secret_masked</code></td></tr>
+      <tr><td><code>POST /api/v1/dns-providers/</code> · <code>GET|PATCH|DELETE /{id}/</code></td><td><code>create</code> / <code>view</code> / <code>update</code> / <code>delete</code></td><td>服务商 CRUD；<code>status</code> 启停用通过 PATCH</td></tr>
+      <tr><td><code>GET /api/v1/dns-providers/types/</code></td><td><code>resource:dnsProvider:view</code></td><td>后端适配器注册表：<code>code</code>、名称、策略（官方插件 / Hook）、所需凭证字段</td></tr>
+      <tr><td><code>POST /api/v1/dns-providers/{id}/test/</code></td><td><code>resource:dnsProvider:update</code></td><td>同步：读取 Zone → 创建并删除探测 TXT；失败返回 <code>3011</code></td></tr>
+      <tr><td><code>POST /api/v1/dns-providers/{id}/rotate/</code></td><td><code>resource:dnsProvider:rotate</code></td><td>同步：新凭证验证通过后原子替换，旧版本保留为 <code>version - 1</code> 便于回退；写审计日志</td></tr>
+      <tr><td><code>POST /api/v1/dns-providers/{id}/test-domain/</code></td><td><code>resource:dnsProvider:update</code></td><td>同步：校验某域名是否位于该账号的 Zone（<code>{domain}</code>），供证书申请向导使用</td></tr>
+    </tbody>
+  </table>
+
+  <h2>证书</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/certificates/</code></td><td><code>cert:certificate:view</code></td><td>过滤：<code>status</code>、<code>expiry_level</code>、<code>server_id</code>、<code>environment</code>、<code>search</code>（主域名 / 备注）；默认 <code>ordering=not_after</code></td></tr>
+      <tr><td><code>POST /api/v1/certificates/pre-check/</code></td><td><code>cert:certificate:issue</code></td><td>同步：入参 <code>{domains[], server_id, provider_id, environment, key_type}</code>，返回逐项预检结果（域名占用、解析一致性、Zone 归属、服务器在线、速率限制提示）</td></tr>
+      <tr><td><code>POST /api/v1/certificates/</code></td><td><code>cert:certificate:issue</code></td><td>202：创建 PENDING 证书并投递 CERT_ISSUE；服务端重新执行预检，不信任前端结果</td></tr>
+      <tr><td><code>GET|PATCH /api/v1/certificates/{id}/</code></td><td><code>view</code> / <code>update</code></td><td>详情含域名、部署、健康检查摘要；PATCH 可改备注、<code>auto_renew</code>、<code>auto_deploy</code>、<code>provider_id</code></td></tr>
+      <tr><td><code>POST /api/v1/certificates/{id}/archive/</code></td><td><code>cert:certificate:update</code></td><td>归档：取消进行中的任务、释放域名占用；生效中的部署保留但不再续期</td></tr>
+      <tr><td><code>DELETE /api/v1/certificates/{id}/</code></td><td><code>cert:certificate:update</code></td><td>逻辑删除，仅限已归档证书；非 ARCHIVED 状态返回 <code>3014</code>，有生效部署返回 <code>3006</code></td></tr>
+      <tr><td><code>POST /api/v1/certificates/{id}/renew/</code></td><td><code>cert:certificate:renew</code></td><td>202：<code>{force: false}</code>；<code>force: true</code> 需同时带 <code>confirm: true</code>，并写审计日志</td></tr>
+      <tr><td><code>POST /api/v1/certificates/{id}/deploy/</code></td><td><code>cert:certificate:deploy</code></td><td><code>{server_ids[], confirm: true}</code>：202 创建部署记录并投递 CERT_DEPLOY；<code>{preview: true}</code> 时同步返回受影响的部署与"将被替换的当前版本"</td></tr>
+      <tr><td><code>POST /api/v1/certificates/{id}/verify/</code></td><td><code>cert:certificate:verify</code></td><td>202：CERT_VERIFY（读取 lineage 文件核对元数据与到期时间）</td></tr>
+      <tr><td><code>GET /api/v1/certificates/{id}/deployments/</code> · <code>/health-checks/</code> · <code>/tasks/</code></td><td><code>cert:certificate:view</code></td><td>关联的部署记录、健康检查、任务</td></tr>
+      <tr><td><code>GET /api/v1/certificates/{id}/download/</code></td><td><code>cert:certificate:view</code></td><td>只下载 <code>fullchain.pem</code>；<b>私钥不提供任何下载 / 查看接口</b></td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <strong>删除证书的约束</strong>证书只能先归档再删除。归档会停止续期和部署，但不会改动业务服务器上的文件；如需下线，由运维在业务服务器上手动处理 Nginx 配置。
+  </div>
+
+  <h2>部署记录</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/deployments/</code></td><td><code>cert:deployment:view</code></td><td>过滤：<code>cert_id</code>、<code>server_id</code>、<code>deploy_status</code>、时间范围</td></tr>
+      <tr><td><code>GET /api/v1/deployments/{id}/</code> · <code>/steps/</code></td><td><code>cert:deployment:view</code></td><td>详情与逐步记录（命令输出已脱敏）</td></tr>
+      <tr><td><code>POST /api/v1/deployments/{id}/rollback/</code></td><td><code>cert:deployment:rollback</code></td><td>202：<code>{confirm: true, reason?}</code>，把该服务器切回上一成功版本（新建一条 CERT_ROLLBACK 任务与部署记录）</td></tr>
+      <tr><td><code>POST /api/v1/deployments/{id}/verify/</code></td><td><code>cert:certificate:verify</code></td><td>同步：对目标服务器做一次 HTTPS 健康检查并返回结果</td></tr>
+    </tbody>
+  </table>
+
+  <h2>任务</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/tasks/</code></td><td><code>ops:task:view</code></td><td>过滤：<code>task_type</code>、<code>task_status</code>、<code>cert_id</code>、<code>server_id</code>、<code>trigger</code>、时间范围；默认 <code>ordering=-create_time</code></td></tr>
+      <tr><td><code>GET /api/v1/tasks/summary/</code></td><td><code>ops:task:view</code></td><td>各状态数量，供列表页签计数</td></tr>
+      <tr><td><code>GET /api/v1/tasks/{id}/</code></td><td><code>ops:task:view</code></td><td>任务详情：进度、当前步骤、重试信息、错误分类、关联对象</td></tr>
+      <tr><td><code>GET /api/v1/tasks/{id}/logs/?after_id=&amp;limit=200</code></td><td><code>ops:task:view</code></td><td>增量日志；任务执行期间从 Redis 缓冲读，结束后落库读取</td></tr>
+      <tr><td><code>GET /api/v1/tasks/{id}/steps/</code></td><td><code>ops:task:view</code></td><td>部署类任务的步骤记录（等同 <code>deployments/{id}/steps/</code>）</td></tr>
+      <tr><td><code>POST /api/v1/tasks/{id}/retry/</code></td><td><code>ops:task:retry</code></td><td>202：仅 FAILED / CANCELLED 可重试，新建任务并记录 <code>retry_of_id</code>；不可重试返回 <code>3002</code></td></tr>
+      <tr><td><code>POST /api/v1/tasks/{id}/cancel/</code></td><td><code>ops:task:cancel</code></td><td>同步：PENDING / QUEUED / RETRYING 可取消；RUNNING 返回 <code>3003</code>（部署类任务中途终止有风险，不做强杀）</td></tr>
+    </tbody>
+  </table>
+
+  <h2>监控与告警</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/monitoring/expiry/</code></td><td><code>monitor:alert:view</code></td><td>到期监控视图：每张证书的剩余天数、级别、续期窗口、最近续期结果</td></tr>
+      <tr><td><code>GET /api/v1/alerts/</code> · <code>GET /alerts/{id}/</code></td><td><code>monitor:alert:view</code></td><td>过滤：<code>alert_type</code>、<code>alert_level</code>、<code>alert_status</code>、<code>cert_id</code>、<code>server_id</code></td></tr>
+      <tr><td><code>POST /api/v1/alerts/{id}/ack/</code> · <code>/close/</code></td><td><code>monitor:alert:ack</code></td><td>确认（OPEN → ACKED）/ 关闭（→ CLOSED，<code>{reason}</code>）；写审计</td></tr>
+      <tr><td><code>GET /api/v1/health-checks/</code></td><td><code>monitor:alert:view</code></td><td>过滤：<code>check_kind</code>（https / server / nginx / dns）、<code>result</code>、<code>cert_id</code>、<code>server_id</code></td></tr>
+      <tr><td><code>POST /api/v1/monitoring/run/</code></td><td><code>monitor:check:run</code></td><td>202：<code>{check: "https" | "servers" | "dns" | "expiry"}</code>，手动触发一次检测</td></tr>
+    </tbody>
+  </table>
+
+  <h2>日志 · 通知 · 系统配置</h2>
+  <table>
+    <thead><tr><th>方法 / 路径</th><th>权限</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>GET /api/v1/logs/tasks/</code></td><td><code>log:task:view</code></td><td>跨任务的日志检索：<code>keyword</code>、<code>task_type</code>、<code>level</code>、时间范围、<code>trace_id</code></td></tr>
+      <tr><td><code>GET /api/v1/logs/deployments/</code></td><td><code>log:deployment:view</code></td><td>部署步骤检索：按步骤名、结果、服务器、时间范围</td></tr>
+      <tr><td><code>GET|POST /api/v1/channels/</code> · <code>GET|PATCH|DELETE /{id}/</code></td><td><code>notify:channel:manage</code></td><td>通知渠道 CRUD；Webhook / 邮件密码等字段加密存储，出参只给掩码</td></tr>
+      <tr><td><code>POST /api/v1/channels/{id}/test/</code></td><td><code>notify:channel:manage</code></td><td>同步：发送测试消息，返回各接收人结果</td></tr>
+      <tr><td><code>GET /api/v1/channels/{id}/logs/</code> · <code>GET /notification-logs/</code></td><td><code>notify:channel:manage</code></td><td>发送记录</td></tr>
+      <tr><td><code>GET|PUT /api/v1/channels/routing/</code></td><td><code>notify:channel:manage</code></td><td>告警类型 → 渠道的路由规则（整体保存）</td></tr>
+      <tr><td><code>GET|PATCH /api/v1/system/configs/</code></td><td><code>system:config:manage</code></td><td>复用 Prism；CSCM 的配置键见<a href="database-ops.html">任务 / 监控 / 系统表</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>关键示例</h2>
+  <h3>申请证书并跟踪任务</h3>
+  <pre><code>// 1. 预检（同步）
+POST /api/v1/certificates/pre-check/
+{"domains": ["api.example.com", "www.example.com"], "server_id": 3,
+ "provider_id": 1, "environment": "production", "key_type": "ecdsa"}
+→ 200 {"code": 0, "msgCode": "COMMON.SUCCESS", "data": {
+     "passed": true, "items": [
+       {"key": "domain_free",     "passed": true},
+       {"key": "dns_resolved",    "passed": true,  "ips": ["203.0.113.10"]},
+       {"key": "server_online",   "passed": true},
+       {"key": "zone_owned",      "passed": true},
+       {"key": "rate_limit",      "passed": true,  "remaining_week": 4}]}}
+
+// 2. 提交申请（异步）
+POST /api/v1/certificates/
+{"primary_domain": "api.example.com",
+ "domains": ["api.example.com", "www.example.com"],
+ "server_id": 3, "provider_id": 1, "environment": "production",
+ "key_type": "ecdsa", "auto_renew": true, "auto_deploy": true}
+→ 202 {"code": 0, "msgCode": "TASK.ACCEPTED",
+       "data": {"task_id": 31, "task_no": "T20261130103015123", "task_type": "CERT_ISSUE",
+                "cert_id": 14}}
+
+// 3. 轮询
+GET /api/v1/tasks/31/
+→ 200 {"code": 0, "data": {"id": 31, "task_no": "T20261130103015123", "task_type": "CERT_ISSUE",
+      "task_status": "RUNNING", "progress": 60, "current_step": "DNS_CHALLENGE",
+      "retry_count": 0,
+      "create_time": "2026-11-30 10:30:15", "start_time": "2026-11-30 10:30:16"}}
+
+// 4. 终态
+GET /api/v1/tasks/31/
+→ {"task_status": "SUCCESS", "progress": 100, "duration_ms": 48210,
+   "result": {"cert_id": 14, "not_after": "2027-02-28 02:30:11", "deploy_task_id": 32}}</code></pre>
+  <h3>列表与分页</h3>
+  <pre><code>GET /api/v1/certificates/?page=1&amp;page_size=20&amp;expiry_level=WARN&amp;ordering=not_after
+→ 200 {"code": 0, "msgCode": "COMMON.SUCCESS", "data": {
+     "page": 1, "page_size": 20, "total": 2,
+     "list": [{"id": 7, "primary_domain": "shop.example.com", "status": "ACTIVE",
+               "expiry_level": "WARN", "days_left": 24, "not_after": "2026-12-24 03:00:00",
+               "auto_renew": true, "auto_deploy": true,
+               "server": {"id": 3, "name": "web-03", "status": "ONLINE"},
+               "deploy_summary": {"success": 1, "failed": 0}}]}}</code></pre>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后端设计 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>后端设计</h1>
+  <p class="lead">后端基于 Prism（Django 5 + DRF + Celery）。本文只描述 CSCM 新增的部分：分层规则、领域服务 <code>cert_engine</code>、Celery 任务清单、并发与重试、日志脱敏和配置项；框架层已有的认证、RBAC、调度管理不再重复。</p>
+
+  <h2>分层与依赖规则</h2>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-blue">接口层</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-blue"><b>views.py</b><span>ViewSet · 权限声明 · 参数校验</span></div>
+          <span class="dg-h"><i>调用</i></span>
+          <div class="dg-box dg-c-blue"><b>serializers.py</b><span>入参 / 出参结构</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">业务层</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>services/*.py</b><span>用例编排：申请前预检、创建任务、关联检查</span></div>
+          <span class="dg-h"><i>投递</i></span>
+          <div class="dg-box dg-c-violet"><b>tasks/*.py</b><span>Celery 任务（薄封装）</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">领域层 cert_engine</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>certbot</b><span>命令构建 · 执行 · 输出解析</span></div>
+          <div class="dg-box dg-c-amber"><b>dns</b><span>适配器 · 传播等待</span></div>
+          <div class="dg-box dg-c-amber"><b>ssh</b><span>传输 · 白名单命令 · 指纹校验</span></div>
+          <div class="dg-box dg-c-amber"><b>x509</b><span>解析 · 比对</span></div>
+          <div class="dg-box dg-c-amber"><b>deploy</b><span>部署编排 · 回滚 · 健康检查</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul>
+    <li>依赖只能自上而下：接口层 → 业务层 → 领域层。<code>cert_engine</code> 不 import 任何 View、Serializer 或 DRF 组件，不感知 HTTP。</li>
+    <li>View 只做三件事：权限校验、参数校验、调用 service 并返回；<b>禁止在 View 中直接调用 Certbot、SSH 或 DNS SDK</b>。</li>
+    <li>Celery 任务函数是薄封装：解析参数 → 调用 service / cert_engine → 由任务基类回写状态；业务判断写在 service 里以便单元测试。</li>
+    <li>所有耗时操作（Certbot、SSH、DNS API、TLS 握手、通知发送）只能出现在 Celery 任务中。</li>
+  </ul>
+
+  <h2>业务应用划分</h2>
+  <table>
+    <thead><tr><th>应用（apps/business/）</th><th>职责</th><th>模型</th><th>Celery 任务</th></tr></thead>
+    <tbody>
+      <tr><td><code>cert_engine</code></td><td>领域服务，无模型无路由</td><td>—</td><td>—</td></tr>
+      <tr><td><code>servers</code></td><td>服务器与 SSH 凭证 CRUD、连接测试</td><td>ssl_server · ssl_ssh_credential</td><td><code>servers.check</code> · <code>servers.check_all</code> · <code>servers.check_nginx</code></td></tr>
+      <tr><td><code>domains</code></td><td>域名 CRUD、解析检测</td><td>ssl_domain</td><td><code>domains.check</code> · <code>domains.check_all</code></td></tr>
+      <tr><td><code>dns_providers</code></td><td>服务商 CRUD、凭证测试与轮换、适配器注册</td><td>ssl_dns_provider</td><td>—（测试与轮换同步执行，均为秒级 API 调用）</td></tr>
+      <tr><td><code>certificates</code></td><td>证书 CRUD、申请 / 续期 / 检测的用例编排、预检</td><td>ssl_certificate · ssl_certificate_domain</td><td><code>certbot.issue</code> · <code>certbot.renew_all</code> · <code>certbot.renew_one</code> · <code>certificates.verify</code> · <code>certificates.verify_all</code></td></tr>
+      <tr><td><code>deployments</code></td><td>部署记录查询、部署 / 回滚 / 补偿</td><td>ssl_deployment · ssl_deployment_step</td><td><code>deployments.deploy</code> · <code>deployments.rollback</code> · <code>deployments.compensate</code></td></tr>
+      <tr><td><code>tasks</code></td><td><code>ssl_task</code> 与日志查询、重试 / 取消</td><td>ssl_task · ssl_task_log</td><td>—</td></tr>
+      <tr><td><code>monitoring</code></td><td>到期扫描、HTTPS 检查、告警去重与生命周期</td><td>ssl_alert · ssl_health_check</td><td><code>monitoring.scan_expiry</code> · <code>monitoring.check_https</code> · <code>monitoring.check_servers</code> · <code>monitoring.check_dns</code></td></tr>
+      <tr><td><code>notifications</code></td><td>渠道 CRUD、模板渲染、发送</td><td>ssl_notification_channel · ssl_notification_log</td><td><code>notifications.send</code> · <code>notifications.digest</code></td></tr>
+      <tr><td><code>dashboard</code></td><td>统计聚合（纯查询）</td><td>—</td><td>—</td></tr>
+      <tr><td>（框架层）<code>apps/tasks</code></td><td>定时任务在线管理</td><td>django_celery_beat_*</td><td><code>system.clean_retention</code> · <code>system.backup</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>领域服务 cert_engine</h2>
+  <h3>certbot：命令构建与执行</h3>
+  <pre><code>class CertbotClient:
+    def __init__(self, bin_path, config_dir, work_dir, logs_dir): ...
+
+    def issue(self, lineage, domains, *, environment, email,
+              key_type, dns: DnsChallenge) -> CertbotResult
+    def renew(self, lineage=None, *, force=False, deploy_hook: Path) -> CertbotResult
+    def certificates(self, lineage) -> list[LineageInfo]      # 核对 lineage 是否存在
+
+# 三种 DNS 验证参数的统一抽象
+class DnsChallenge(Protocol):
+    def apply(self, args: list[str]) -> None                   # 向 certbot 命令追加参数 / 生成凭证文件
+    def cleanup(self) -> None                                  # 删除临时凭证文件</code></pre>
+  <ul>
+    <li>Certbot 安装在<b>独立 venv</b>（路径 <code>CSCM_CERTBOT_BIN</code>），不与 Django 依赖混装，避免 <code>cryptography</code> 等版本约束冲突；官方 DNS 插件装在同一 venv。</li>
+    <li>使用 <code>subprocess.run</code> 调用，设置超时（申请 15 分钟、续期 60 分钟），捕获 stdout / stderr，经脱敏后写入任务日志。</li>
+    <li>申请命令要点：<code>certonly --non-interactive --agree-tos --email … --cert-name &lt;lineage&gt; -d … --key-type ecdsa</code>，Staging 环境追加 <code>--staging</code>；lineage 名取主域名，保证"一张证书一个 lineage"。</li>
+    <li>续期命令：<code>renew --non-interactive --deploy-hook &lt;hook&gt;</code>，可加 <code>--cert-name</code> 限定单张证书，强制续期加 <code>--force-renewal</code>。</li>
+    <li>Deploy Hook 脚本由平台发布到 <code>CSCM_HOOKS_DIR</code>，内容是调用 <code>manage.py certbot_deploy_hook --lineage $RENEWED_LINEAGE</code>；该命令重新解析证书、更新数据库，并在 <code>auto_deploy</code> 开启时创建部署任务。</li>
+    <li>退出码处理：申请时"未到续期窗口"等业务性结果需从输出中识别并映射为 SKIPPED，而不是 FAILED。</li>
+  </ul>
+
+  <h3>dns：适配器接口与实现</h3>
+  <pre><code>class DnsProviderAdapter(ABC):
+    code: ClassVar[str]                      # cloudflare / aliyun / dnspod / huaweicloud …
+    strategy: ClassVar[str]                  # certbot_plugin | manual_hook
+
+    def test_credentials(self) -> None                   # 读取 Zone → 权限检查 → 创建并删除探测 TXT
+    def create_txt(self, name: str, value: str, ttl: int = 120) -> None
+    def delete_txt(self, name: str, value: str) -> None
+    def list_txt(self, name: str) -> list[str]
+    def wait_propagation(self, names: Sequence[str], timeout: int) -> bool
+
+def get_adapter(provider: DnsProvider) -> DnsProviderAdapter
+def adapters_registry() -> dict[str, AdapterInfo]         # 供前端"服务商类型"下拉使用</code></pre>
+  <ul>
+    <li><b>官方插件适配器</b>（Cloudflare、Route 53 等）：运行时把解密后的凭证写成 Certbot 要求的 INI / JSON 文件（权限 0600，放在 Certbot 配置目录下的临时路径），命令结束后立即删除；<code>wait_propagation</code> 交给插件的 <code>--dns-*-propagation-seconds</code>。</li>
+    <li><b>Hook 适配器</b>（阿里云、DNSPod、华为云等）：<code>create_txt / delete_txt</code> 直接调用服务商 API（按官方 SDK 或签名规范）；<code>wait_propagation</code> 用 dnspython 轮询该域名的权威 NS，直到 TXT 可见或超时。</li>
+    <li>Hook 脚本 <code>dns-auth.py</code> / <code>dns-cleanup.py</code> 由 Certbot 以子进程方式调用，通过环境变量 <code>CSCM_DNS_PROVIDER_ID</code>（写入续期配置）定位适配器；auth 脚本读取 <code>CERTBOT_ALL_DOMAINS</code> 一次性创建全部记录并只等待一次。</li>
+    <li>所有 API 调用带超时与一次重试，并经过按服务商限速的令牌桶；返回体中的密钥字段不进日志。</li>
+  </ul>
+
+  <h3>ssh：传输与白名单命令</h3>
+  <pre><code>class SshTransport(ABC):
+    def connect(self) -> None
+    def run(self, cmd: RemoteCommand, **params) -> CommandResult     # 仅接受 RemoteCommand 枚举
+    def put_file(self, local_path: Path, remote_path: str) -> None
+    def close(self) -> None
+
+class ParamikoTransport(SshTransport): ...                 # 默认实现；可替换为 OpenSSH / asyncssh
+
+class RemoteCommand(Enum):                                 # 全部远程命令都在这里登记
+    CHECK_DIR, SHA256_SUM, PUBKEY_MATCH, INSTALL_RELEASE, SWITCH_CURRENT,
+    NGINX_TEST, NGINX_RELOAD, NGINX_STATUS, NGINX_VERSION,
+    DISK_USAGE, DIR_PERM, CLEANUP_INCOMING</code></pre>
+  <ul>
+    <li><b>Host Key 策略</b>：自定义 <code>StrictFingerprintPolicy</code>，连接时计算 <code>SHA256(base64(sha256(key)))</code> 与 <code>host_key_fingerprint</code> 比对，不一致立即断开并抛出不可重试错误；不使用 <code>AutoAddPolicy</code>。</li>
+    <li><b>参数安全</b>：远程路径必须匹配 <code>^&lt;ssl_base_path&gt;/[A-Za-z0-9._-]+(/…)*$</code> 后才拼入命令，并用 <code>shlex.quote</code> 转义；命令模板是固定字符串，不接收任何来自前端的命令片段。</li>
+    <li><b>上传</b>：以部署账号通过 SFTP 写入 <code>.incoming/&lt;task_id&gt;/</code>（该目录属主为部署账号）；随后的校验、设权限、建版本、切软链全部通过 <code>sudo -n cscm-deploy &lt;子命令&gt;</code> 交给 root 助手脚本完成，<code>fullchain.pem 644</code>、<code>privkey.pem 600</code>、属主 root（见<a href="security.html">安全设计</a>）。</li>
+    <li>连接超时 10 秒、命令超时 60 秒；每次连接刷新凭证的 <code>last_used_time</code>。</li>
+  </ul>
+
+  <h3>x509 与健康检查</h3>
+  <pre><code># 返回主域名、SAN、颁发者、序列号、指纹、notBefore/notAfter、密钥类型
+def parse_certificate(pem: bytes) -> CertMeta
+def public_key_matches(cert_pem: bytes, key_pem: bytes) -> bool
+def fingerprint_sha256(der: bytes) -> str
+
+def https_check(host: str, *, expect_fingerprint: str | None,
+                 mode: Literal["strict", "connectivity_only"]) -> HealthResult</code></pre>
+  <p>健康检查用标准库 <code>ssl</code> 建立不校验链的 TLS 连接（<code>check_hostname=False</code>），拿到对端证书的 DER 后自行计算指纹，与证书指纹比对；HTTP 状态码用 <code>httpx</code> 带 SNI 请求获取。这样即使证书链不完整也能准确判断"线上是不是这张证书"。</p>
+
+  <h3>deploy：部署编排</h3>
+  <p><code>run_deploy(cert, task)</code> 按 <a href="workflows.html">核心流程</a>的 11 步执行：每步开始前写 <code>ssl_deployment_step</code>（RUNNING）并更新任务进度，结束后回写状态、输出与耗时；第 8～10 步任一失败调用 <code>rollback(deployment)</code>。整个函数在 <code>cscm:lock:cert:{id}</code> 与服务器信号量保护下运行，步骤幂等，可安全重试。</p>
+
+  <h2>Celery 任务清单</h2>
+  <p>队列沿用 Prism 已有的三个：<code>heavy</code>（Certbot 申请 / 续期、部署 / 回滚等长耗时）、<code>io</code>（各类检测、通知等短 IO）、<code>default</code>（扫描、补偿、维护）。Worker 启动参数与 Prism 一致：<code>-Q default,heavy,io</code>；生产建议 heavy 单独起 Worker 并限制并发。</p>
+  <table>
+    <thead><tr><th>任务名</th><th>类型</th><th>队列</th><th>软 / 硬超时</th><th>最大重试</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>certbot.issue</code></td><td>CERT_ISSUE</td><td>heavy</td><td>600 / 900 秒</td><td>3</td><td>DNS 传播超时可重试；ACME 限速不可重试</td></tr>
+      <tr><td><code>certbot.renew_all</code></td><td>CERT_RENEW</td><td>heavy</td><td>1800 / 3600 秒</td><td>0</td><td>整轮不重试；单张证书的失败由告警与下次计划处理</td></tr>
+      <tr><td><code>certbot.renew_one</code></td><td>CERT_RENEW</td><td>heavy</td><td>900 / 1200 秒</td><td>0</td><td>手动续期；未到窗口返回 SKIPPED</td></tr>
+      <tr><td><code>deployments.deploy</code></td><td>CERT_DEPLOY</td><td>heavy</td><td>300 / 600 秒</td><td>3</td><td>SSH 连接类错误递增退避重试</td></tr>
+      <tr><td><code>deployments.rollback</code></td><td>CERT_ROLLBACK</td><td>heavy</td><td>300 / 600 秒</td><td>0</td><td>—</td></tr>
+      <tr><td><code>deployments.compensate</code></td><td>—（派发器）</td><td>io</td><td>60 / 120 秒</td><td>0</td><td>为"中央已续期、服务器未更新且在线"的证书创建部署任务</td></tr>
+      <tr><td><code>tasks.reconcile</code></td><td>—（补偿器）</td><td>default</td><td>60 / 120 秒</td><td>0</td><td>每 5 分钟：重投 QUEUED 超过 3 分钟且无 Worker 心跳的任务，应对 broker 消息丢失（共享 Redis 为 allkeys-lru）</td></tr>
+      <tr><td><code>certificates.verify</code> · <code>.verify_all</code></td><td>CERT_VERIFY</td><td>io</td><td>120 / 300 秒</td><td>1</td><td>—</td></tr>
+      <tr><td><code>servers.check</code> · <code>.check_all</code> · <code>.check_nginx</code></td><td>SERVER_CHECK / NGINX_CHECK</td><td>io</td><td>120 / 300 秒</td><td>1</td><td>回写 ssh_status、nginx_status、磁盘、目录权限</td></tr>
+      <tr><td><code>domains.check</code> · <code>.check_all</code></td><td>DNS_CHECK</td><td>io</td><td>180 / 300 秒</td><td>1</td><td>—</td></tr>
+      <tr><td><code>monitoring.check_https</code></td><td>HTTPS_CHECK</td><td>io</td><td>300 / 600 秒</td><td>0</td><td>逐张已部署证书检测并写 <code>ssl_health_check</code></td></tr>
+      <tr><td><code>monitoring.scan_expiry</code></td><td>—</td><td>default</td><td>120 / 300 秒</td><td>0</td><td>重算 expiry_level、产生 / 关闭告警</td></tr>
+      <tr><td><code>notifications.send</code> · <code>.digest</code></td><td>NOTIFICATION</td><td>io</td><td>60 / 120 秒</td><td>3</td><td>单个渠道失败不影响其他渠道</td></tr>
+      <tr><td><code>system.clean_retention</code> · <code>system.backup</code></td><td>—</td><td>default</td><td>600 / 1200 秒</td><td>1</td><td>框架层任务</td></tr>
+    </tbody>
+  </table>
+  <h3>任务基类与状态回写</h3>
+  <p>CSCM 的任务继承 Prism 的 <code>BizTask</code>（保留其框架级任务日志与进度推送），再叠加 <code>CscmTask</code>：参数中携带 <code>task_id</code>，在 <code>before_start</code> 置 RUNNING 并记录开始时间，<code>progress(percent, step)</code> 回写进度，遇到可重试错误时置 RETRYING 与 <code>next_retry_at</code>，<code>on_success</code> / <code>on_failure</code> 写终态、耗时与错误信息。任务函数内只抛两类异常：</p>
+  <pre><code>class RetryableTaskError(Exception):      # 进入 RETRYING，按退避策略重试
+    def __init__(self, code: str, message: str, retry_in: int | None = None): ...
+
+class FatalTaskError(Exception):         # 直接 FAILED，并携带错误分类码
+    def __init__(self, code: str, message: str): ...</code></pre>
+  <p>退避时间由 <code>cert.renew.backoff_minutes</code>（默认 <code>5,15,60</code>）决定，用 Celery 的 <code>countdown</code> 实现；超过 <code>max_retry</code> 抛出 <code>FatalTaskError</code>。</p>
+
+  <h2>任务提交与去重</h2>
+  <pre><code>def submit(task_type, name, *, queue, params, trigger, user=None,
+           cert=None, server=None, domain=None, max_retry=3) -> SslTask:
+    # 1. 同类型 + 同对象 存在活动任务（PENDING/QUEUED/RUNNING/RETRYING）→ TASK.ALREADY_RUNNING
+    # 2. 服务器为 ERROR 或服务商为 ERROR 时拒绝对应任务
+    # 3. 事务内创建 ssl_task(PENDING) → send_task(queue=queue) → 回写 celery_task_id 与 QUEUED
+    # 4. Redis 不可用时抛出 SYSTEM.REDIS_UNAVAILABLE，事务回滚，不产生孤儿记录</code></pre>
+
+  <h2>日志与脱敏</h2>
+  <table>
+    <thead><tr><th>层次</th><th>内容</th><th>落地</th></tr></thead>
+    <tbody>
+      <tr><td>访问日志 / 应用日志</td><td>沿用 Prism：<code>trace_id</code> 贯穿请求与 Celery 任务，开发态可读格式、生产态 JSON 行</td><td>stdout + 文件（Prism LOGGING）</td></tr>
+      <tr><td>任务日志</td><td>每步的开始 / 结束、远程命令输出、Certbot 输出摘要、ACME 错误详情</td><td><code>ssl_task_log</code>（执行期间先写 Redis 列表）</td></tr>
+      <tr><td>审计日志</td><td>写请求自动记录；证书操作附带对象信息</td><td><code>sys_operation_log</code></td></tr>
+    </tbody>
+  </table>
+  <p>所有写入上述位置的文本先经过 <code>Redactor</code>：PEM 私钥块整体替换为 <code>[REDACTED PRIVATE KEY]</code>；JSON 中名为 <code>password</code>、<code>token</code>、<code>secret</code>、<code>private_key</code>、<code>passphrase</code>、<code>access_key</code> 的值替换为 <code>***</code>；命令行中的 <code>--dns-*-credentials</code> 路径保留（文件已删除），凭证内容不落日志。单元测试中用真实格式的假私钥验证过滤器生效。</p>
+
+  <h2>配置项</h2>
+  <p>Prism 已有的环境变量（<code>DJANGO_SETTINGS_MODULE</code>、<code>SECRET_KEY</code>、<code>MYSQL_*</code>、<code>REDIS_URL</code>、<code>ALLOWED_HOSTS</code>、<code>LOG_LEVEL</code> 等）保持不变，CSCM 新增：</p>
+  <table>
+    <thead><tr><th>环境变量</th><th>必填</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>CSCM_MASTER_KEY_FILE</code></td><td>是</td><td>凭证加密主密钥文件路径（0600）；内容为 <code>kid:base64key</code>，多版本用逗号分隔</td></tr>
+      <tr><td><code>CSCM_CERTBOT_BIN</code></td><td>是</td><td>Certbot 可执行文件（独立 venv）</td></tr>
+      <tr><td><code>CSCM_CERTBOT_CONFIG_DIR</code> · <code>CSCM_CERTBOT_WORK_DIR</code> · <code>CSCM_CERTBOT_LOGS_DIR</code></td><td>是</td><td>Certbot 配置 / 工作 / 日志目录；开发态默认 <code>backend/var/certbot/…</code></td></tr>
+      <tr><td><code>CSCM_HOOKS_DIR</code></td><td>是</td><td>Deploy Hook 与 DNS Hook 脚本目录</td></tr>
+      <tr><td><code>CSCM_ACME_EMAIL</code></td><td>是</td><td>ACME 账户邮箱</td></tr>
+      <tr><td><code>CSCM_ACME_ENV</code></td><td>否</td><td>默认 ACME 环境 <code>staging</code> / <code>production</code>，默认 staging</td></tr>
+      <tr><td><code>CSCM_REDIS_PREFIX</code></td><td>否</td><td>Redis 键前缀，默认 <code>cscm:</code></td></tr>
+      <tr><td><code>CSCM_DEPLOY_CONCURRENCY</code> · <code>CSCM_DEPLOY_PER_SERVER</code></td><td>否</td><td>默认 3 · 1</td></tr>
+      <tr><td><code>CSCM_BACKUP_DIR</code></td><td>否</td><td>备份输出目录</td></tr>
+    </tbody>
+  </table>
+
+  <h2>管理命令</h2>
+  <table>
+    <thead><tr><th>命令</th><th>用途</th><th>调用方</th></tr></thead>
+    <tbody>
+      <tr><td><code>manage.py certbot_deploy_hook --lineage &lt;dir&gt;</code></td><td>Certbot Deploy Hook 回调：解析新证书、更新元数据、按需创建部署任务</td><td>Certbot（续期成功后）</td></tr>
+      <tr><td><code>manage.py dns_auth_hook</code> · <code>dns_cleanup_hook</code></td><td>读取 <code>CERTBOT_DOMAIN</code> / <code>CERTBOT_VALIDATION</code> 环境变量，调用 DNS 适配器增删 TXT</td><td>Certbot（manual 模式）</td></tr>
+      <tr><td><code>manage.py rotate_secrets</code></td><td>用当前主密钥重新加密全部凭证字段（主密钥轮换）</td><td>运维手动</td></tr>
+      <tr><td><code>manage.py generate_master_key</code></td><td>生成主密钥文件（首次部署），已存在时拒绝覆盖</td><td>运维手动</td></tr>
+      <tr><td><code>manage.py check_secrets</code></td><td>校验所有密文可解密、主密钥文件权限正确</td><td>运维手动 / 启动自检</td></tr>
+      <tr><td><code>manage.py install_hooks</code></td><td>把 Hook 脚本发布到 <code>CSCM_HOOKS_DIR</code> 并设置 <code>0700</code></td><td>部署时执行一次</td></tr>
+    </tbody>
+  </table>
+
+  <h2>新增依赖</h2>
+  <table>
+    <thead><tr><th>包</th><th>约束</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td colspan="3">Django venv（在 Prism <code>requirements/base.txt</code> 基础上新增）</td></tr>
+      <tr><td><code>paramiko</code></td><td><code>&gt;=3.4,&lt;5</code></td><td>SSH / SFTP 默认实现</td></tr>
+      <tr><td><code>dnspython</code></td><td><code>&gt;=2.6</code></td><td>查询权威 NS 上的 TXT 传播</td></tr>
+      <tr><td><code>cryptography</code></td><td>沿用 Prism <code>&gt;=45,&lt;48</code></td><td>x509 解析、AES-GCM 加密</td></tr>
+      <tr><td><code>httpx</code></td><td>沿用 Prism</td><td>HTTPS 健康检查、服务商 API 调用</td></tr>
+      <tr><td colspan="3">Certbot venv（独立安装，<b>不</b>进 Django 依赖）</td></tr>
+      <tr><td><code>certbot</code></td><td><code>&gt;=5.0</code></td><td>ACME 客户端</td></tr>
+      <tr><td><code>certbot-dns-cloudflare</code> · <code>certbot-dns-route53</code></td><td>随 certbot</td><td>官方 DNS 插件（按实际使用的服务商安装）</td></tr>
+    </tbody>
+  </table>
+  <div class="callout note">
+    <strong>为什么分开装</strong>Certbot 对 <code>cryptography</code>、<code>pyopenssl</code> 等有严格的版本约束，与 Django 项目的依赖容易冲突；分成两个 venv 后各自独立升级，Hook 脚本通过解释器路径（<code>#!&lt;django venv&gt;/bin/python</code>）回调平台代码。
+  </div>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目概览与设计决策 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>项目概览与设计决策</h1>
+  <p class="lead">CSCM（Centralized SSL Certificate Management）V2.0 多服务器 SSL/TLS 证书集中管理平台的详细系统设计入口。本文说明设计范围、所依赖的基础框架，以及贯穿全稿的关键设计决策；具体模块、数据模型、接口与实施方案见后续各篇。</p>
+
+  <div class="callout tip">
+    <strong>高保真原型</strong>本系统的交互原型已实现，共 7 个菜单分组、24 个页面，可直接点击体验：<a href="../prototype/index.html" data-ext>打开原型（新标签页）</a>。原型为纯静态演示，数据均为虚构；配色、布局与组件规范见 <a href="frontend.html">前端设计与原型视觉规范</a>。
+  </div>
+
+  <h2>文档定位与阅读顺序</h2>
+  <p>本中心是对《CSCM V2.0 设计方案》（下称"原设计文档"）的详细设计：原设计文档回答"做什么"，本中心回答"具体怎么做"，粒度到字段、状态机、任务函数、接口与实施顺序。建议按以下顺序阅读：</p>
+  <table>
+    <thead><tr><th>顺序</th><th>文档</th><th>回答的问题</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><a href="architecture.html">总体架构</a></td><td>系统由哪些部分组成，链路怎么走，代码放在哪里</td></tr>
+      <tr><td>2</td><td><a href="modules.html">功能模块与页面设计</a> · <a href="workflows.html">核心流程与状态机</a></td><td>每个页面有什么、能做什么；证书从申请到部署再到告警的全过程</td></tr>
+      <tr><td>3</td><td><a href="backend.html">后端设计</a> · <a href="database.html">数据库设计</a> · <a href="database-ops.html">任务 / 监控 / 系统表</a> · <a href="api.html">API 接口</a></td><td>代码怎么分层、表怎么建、接口怎么定义</td></tr>
+      <tr><td>4</td><td><a href="security.html">安全设计</a> · <a href="frontend.html">前端与视觉规范</a></td><td>凭证与私钥怎么保护；界面长什么样</td></tr>
+      <tr><td>5</td><td><a href="dev-environment.html">开发环境（NAS）</a> · <a href="deployment.html">部署方案</a> · <a href="plan.html">实施计划与待确认事项</a></td><td>在哪里开发、怎么上线、先做什么</td></tr>
+    </tbody>
+  </table>
+
+  <h2>项目背景与目标</h2>
+  <p>业务服务器数量增加后，证书分散在各台服务器上手工申请、手工续期、手工部署，容易出现遗漏且无法统一审计。CSCM 用一个中央平台统一管理多台业务服务器上的域名与 HTTPS 证书，实现：</p>
+  <ul>
+    <li><b>统一管理</b>：服务器、域名、DNS 服务商、证书与任务集中登记，一处可见。</li>
+    <li><b>自动化</b>：通过 Certbot + DNS-01 自动申请与续期 Let's Encrypt 证书，续期成功后经 SSH 自动分发并重载 Nginx。</li>
+    <li><b>安全</b>：每张证书独立私钥、严格校验 SSH Host Key、凭证加密存储、私钥永不出现在 API 与日志中。</li>
+    <li><b>可追溯</b>：申请、续期、部署、回滚与人工操作全部有任务记录、步骤日志与审计日志。</li>
+  </ul>
+  <p>初期目标规模为 3～5 台 Linux 业务服务器，架构上不设服务器数量上限。</p>
+
+  <h2>范围界定</h2>
+  <table>
+    <thead><tr><th>V2.0 范围内</th><th>V2.0 不包含（后续扩展）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>多用户登录与 RBAC 权限；服务器 / 域名 / DNS 服务商管理；Let's Encrypt 证书申请、续期、检测；SSH 安全分发与 Nginx 配置检查、重载；部署失败自动回滚；异步任务与定时调度；到期监控、HTTPS 健康检查与告警；操作 / 任务 / 部署日志。</td>
+        <td>通配符证书与一张证书跨多台服务器；除 Let's Encrypt 外的其他 CA；HTTP-01 验证；服务器分组与批量部署；部署审批流；API Token 对外开放；多中央节点高可用；Docker / Kubernetes 场景；深色模式验收。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>基础设施：基于 Prism 脚手架</h2>
+  <p>原设计文档要求"检查是否有可复用的项目基础代码"。调研确认 <code>BasicFramework</code>（产品名 <b>Prism</b>）正是可直接复用的全栈基础框架，技术栈与原设计文档完全一致（Django 5 + DRF + MySQL + Redis + Celery / django-celery-beat；Vue 3 + TypeScript + Vite + Element Plus + ECharts）。因此 CSCM <b>基于 Prism 复制改造</b>，而不是从零搭建：</p>
+  <table>
+    <thead><tr><th>直接复用的框架层</th><th>带来的能力</th></tr></thead>
+    <tbody>
+      <tr><td><code>apps/auth</code> · <code>apps/system</code></td><td>SimpleJWT 登录（访问 2h / 刷新 7d / 轮换 + 黑名单）、图形验证码、登录失败锁定、RBAC（菜单 / API / 按钮共用权限串）、用户 / 角色 / 菜单 / 字典 / 参数配置</td></tr>
+      <tr><td><code>apps/tasks</code> · <code>config/celery.py</code></td><td>Celery 多队列、django-celery-beat 在线管理的定时任务、任务基类 <code>BizTask</code>（开始 / 成功 / 失败钩子、进度上报）、连续失败自动暂停</td></tr>
+      <tr><td><code>apps/common</code></td><td>统一响应体 <code>{code, msgCode, data}</code>、分页、异常处理、<code>BaseModel</code>（软删除 + 审计字段）、Fernet 凭证加密、Redis 锁与缓存键规范、<code>trace_id</code> 日志</td></tr>
+      <tr><td>审计中间件</td><td>写请求自动记录 <code>sys_operation_log</code>（敏感字段脱敏）；<code>sys_login_log</code> 登录记录</td></tr>
+      <tr><td>前端 <code>Art*</code> 组件库</td><td>布局、动态路由与菜单、<code>useTable</code>、表格 / 表单 / 图表卡片、请求层（自动刷新令牌、错误提示）、<code>v-permission</code> 指令</td></tr>
+    </tbody>
+  </table>
+  <p>按 Prism 的目录规则，CSCM 的业务代码只放在 <code>backend/apps/business/*</code> 与 <code>frontend/src/views/business/*</code>，框架层保持只读。原设计文档第十三章的目录结构与 Prism 的对应关系见 <a href="architecture.html">总体架构</a> 的"代码结构映射"一节。</p>
+
+  <h2>关键设计决策</h2>
+  <p>以下决策贯穿后续所有文档，遇到细节冲突时以本表为准。</p>
+  <table>
+    <thead><tr><th>编号</th><th>决策</th><th>结论与理由</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>脚手架</td><td>基于 Prism 复制改造，沿用其响应体、权限串、<code>BaseModel</code>、Celery 与日志约定；只在业务层新增代码。</td></tr>
+      <tr><td>D2</td><td>证书状态拆分</td><td>生命周期 <code>status</code>（PENDING / ACTIVE / ERROR / ARCHIVED）与到期级别 <code>expiry_level</code>（NORMAL / REMIND / WARN / CRITICAL / EXPIRED）分开存储。到期预警与自动续期是两个独立机制，进入预警区间不等于续期失败。</td></tr>
+      <tr><td>D3</td><td>DNS 验证双策略</td><td>有官方 Certbot 插件的服务商用<b>官方插件</b>（Cloudflare、Route 53 等）；没有的（阿里云、DNSPod、华为云等）用平台自带的 <b>Hook 适配器</b>（<code>--manual-auth-hook</code>）。两者对上层统一为 <code>DnsProviderAdapter</code> 接口。</td></tr>
+      <tr><td>D4</td><td>任务真相源</td><td>任务状态以 MySQL 表 <code>ssl_task</code> 为唯一真相，Celery 只负责执行与投递；步骤日志写 <code>ssl_task_log</code>，结果后端用 <code>django-db</code>。Redis 只做队列、锁与进度缓存，可随时重建。</td></tr>
+      <tr><td>D5</td><td>部署与回滚</td><td>版本目录 <code>releases/&lt;时间戳&gt;/</code> + <code>current</code> 软链原子切换；<code>nginx -t</code> 或 HTTPS 健康检查失败自动回滚上一版本；同证书、同服务器加分布式锁防并发。</td></tr>
+      <tr><td>D6</td><td>凭证加密</td><td>DNS Token、SSH 私钥、通知渠道密钥统一用 <code>EncryptedTextField</code>（AES-GCM，AAD 绑定"模型:字段:主键"）加密入库；主密钥来自密钥文件，支持多版本轮换；API 只回显末 4 位。</td></tr>
+      <tr><td>D7</td><td>远程执行边界</td><td>SSH 仅允许白名单内的固定命令与证书目录内的文件操作；Host Key 指纹强校验不可关闭；不提供任意 Shell 入口。</td></tr>
+      <tr><td>D8</td><td>失败处理</td><td>错误分为可重试与不可重试两类；可重试错误递增退避（5 → 15 → 60 分钟），最多 3 次；超限后标记失败并告警，不影响其他证书。</td></tr>
+      <tr><td>D9</td><td>接口风格</td><td>沿用 Prism：前缀 <code>/api/v1/</code>、复数资源 + 尾斜杠；申请 / 续期 / 部署等异步接口返回 <b>HTTP 202</b> 与任务编号，前端按任务编号轮询进度。</td></tr>
+      <tr><td>D10</td><td>续期判断权</td><td>是否续期完全交给 <code>certbot renew</code>（剩余不足 1/3 有效期时续期），平台不自行按天数重新签发；手动续期未到窗口时任务以 SKIPPED 结束，强制续期需显式确认。</td></tr>
+      <tr><td>D11</td><td>时间存储</td><td>按原设计文档建议采用 UTC 存储（<code>USE_TZ = True</code>），前端按浏览器时区展示；证书 <code>notBefore / notAfter</code> 来自 x509，天然是 UTC。此项与 Prism 默认的 <code>USE_TZ = False</code> 不同，列为第一阶段兼容性验证项，见 <a href="plan.html">实施计划</a>。</td></tr>
+      <tr><td>D12</td><td>视觉方案</td><td>浅色主题，品牌色蓝 → 紫渐变（主色 <code>#3D63F5</code>），语义化彩色状态标签；以原型的设计令牌覆盖 Prism 主题变量实现。</td></tr>
+      <tr><td>D13</td><td>布局约束</td><td>全站 CSS Grid；每个菜单页的主区铺满右侧空间且不出现整体垂直滚动，只在叶子容器（表格区、列表、日志、卡片体）内滚动；表格列按优先级在窄容器下隐藏次级列，避免横向滚动。相比 Prism 默认的"主区整体滚动 + 内容限宽"，这样能保持页头、标签页与分页常驻；代价是需要按页面形态维护骨架并做尺寸自适应（<code>ResizeObserver</code>），详见 <a href="frontend.html#layout">前端设计 · 布局约束</a>。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>与原设计文档的偏差说明</h2>
+  <p>以下几处本设计与原设计文档的字面描述不同，均已在对应文档中给出理由，最终以评审结论为准：</p>
+  <table>
+    <thead><tr><th>原设计文档</th><th>本设计</th><th>原因</th></tr></thead>
+    <tbody>
+      <tr><td>独立的后端目录（<code>apps/users</code>、<code>apps/audit_logs</code>、<code>services/*</code> 等）</td><td>业务代码收敛到 <code>apps/business/*</code>；用户、审计复用框架层</td><td>遵循 Prism"框架层只读"规则，升级框架时业务代码不受影响</td></tr>
+      <tr><td><code>created_at</code> / <code>updated_at</code></td><td><code>create_time</code> / <code>update_time</code> / <code>create_by</code> / <code>update_by</code> / <code>del_flag</code></td><td>沿用 <code>BaseModel</code>，自动获得软删除与审计字段</td></tr>
+      <tr><td>"设置外键或明确的完整性约束"</td><td>Django 层声明 <code>ForeignKey(db_constraint=False)</code> + 显式索引 + 唯一约束，完整性由服务层校验</td><td>沿用 Prism"不建库级外键"约定，便于分库与数据归档</td></tr>
+      <tr><td>接口不带尾斜杠（如 <code>POST /auth/login</code>）</td><td>带尾斜杠的复数资源（<code>POST /api/v1/auth/login/</code>）</td><td>与 Prism 路由一致，前端请求层零改动</td></tr>
+      <tr><td>Paramiko / OpenSSH</td><td>抽象 <code>SshTransport</code> 接口，默认实现 Paramiko（同步，适合 Celery 任务）</td><td>原设计文档允许二选一；接口化后可替换为 OpenSSH 或 asyncssh</td></tr>
+      <tr><td>进度通过"轮询机制"获取</td><td>轮询为基线，预留 WebSocket 推送</td><td>Prism 已有 Channels 与任务进度推送，可按需开启</td></tr>
+    </tbody>
+  </table>
+
+  <h2>待确认事项</h2>
+  <p>设计中有 9 项需要项目方确认后才能进入开发的内容（如实际使用的 DNS 服务商、业务服务器的 Nginx 安装方式、部署账号的 sudo 模型等），统一列在 <a href="plan.html">实施计划与待确认事项</a> 中。未确认前，相关设计按本稿的默认方案执行。</p>
+
+</main>
+<script src="doc-helper.js"></script>
+<script>
+// 指向原型的链接不走文档中心的内部跳转拦截：新标签页打开
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a[data-ext]');
+  if (!a) return;
+  e.preventDefault();
+  e.stopPropagation();
+  window.open(a.getAttribute('href'), '_blank');
+}, true);
+</script>
+</body>
+</html>

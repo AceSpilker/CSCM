@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据库设计：任务 / 监控 / 系统表 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>数据库设计：任务 / 监控 / 系统表</h1>
+  <p class="lead">承接<a href="database.html">业务表</a>一文：异步任务与步骤日志、告警与健康检查、通知渠道与发送记录，以及直接复用 Prism 的用户 / 角色 / 权限 / 审计表。文末给出索引汇总、数据保留策略与敏感数据存储约定。</p>
+
+  <h2>ssl_task 任务</h2>
+  <p>所有异步操作的唯一真相源。任务编号格式 <code>T-yyyyMMdd-NNNN</code>，按日递增。</p>
+  <table>
+    <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
+      <tr><td>task_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>任务编号</td></tr>
+      <tr><td>task_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>SERVER_CHECK · DNS_CHECK · CERT_ISSUE · CERT_RENEW · CERT_DEPLOY · CERT_VERIFY · NGINX_CHECK · HTTPS_CHECK · CERT_ROLLBACK · NOTIFICATION</td></tr>
+      <tr><td>task_name</td><td>VARCHAR(255)</td><td>NOT NULL</td><td>展示名称，如"部署证书 api.example.com → api-node-01"</td></tr>
+      <tr><td>certificate_id · server_id · domain_id · deployment_id</td><td>BIGINT</td><td>NULL · 各建索引</td><td>关联对象；全量任务为空</td></tr>
+      <tr><td>task_status</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>PENDING · QUEUED · RUNNING · SUCCESS · FAILED · RETRYING · CANCELLED · SKIPPED</td></tr>
+      <tr><td>queue</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>certbot / deploy / check / notify / default</td></tr>
+      <tr><td>celery_task_id</td><td>VARCHAR(128)</td><td>NULL · <code>idx_task_celery_id</code></td><td>Celery 返回的任务 ID</td></tr>
+      <tr><td>trigger_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td>manual / scheduled / hook / system / retry / compensate</td></tr>
+      <tr><td>triggered_by_id · triggered_by_name</td><td>BIGINT · VARCHAR(64)</td><td>NULL</td><td>触发人（系统任务为空，名称记"系统"）</td></tr>
+      <tr><td>params</td><td>JSON</td><td>—</td><td>任务参数快照（已脱敏），用于人工重试时重新投递</td></tr>
+      <tr><td>retry_count · max_retry</td><td>INT</td><td>默认 0 · 默认 3</td><td>已重试次数 / 上限</td></tr>
+      <tr><td>next_retry_at</td><td>DATETIME</td><td>NULL</td><td>RETRYING 状态下的下次执行时间</td></tr>
+      <tr><td>progress · current_step</td><td>INT · VARCHAR(64)</td><td>—</td><td>进度百分比与当前步骤，供前端轮询</td></tr>
+      <tr><td>start_time · end_time · duration_ms</td><td>DATETIME · DATETIME · INT</td><td>—</td><td>执行时间与耗时</td></tr>
+      <tr><td>result_summary</td><td>TEXT</td><td>NULL</td><td>结果摘要，如"签发成功，2027-02-08 到期"</td></tr>
+      <tr><td>error_code · error_message</td><td>VARCHAR(64) · TEXT</td><td>—</td><td>错误分类码与具体原因</td></tr>
+      <tr><td colspan="4">+ <code>BaseModel</code> 字段。联合索引：<code>idx_task_status_time(task_status, create_time)</code> · <code>idx_task_cert_time(certificate_id, create_time)</code> · <code>idx_task_type_status(task_type, task_status)</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>ssl_task_log 任务日志</h2>
+  <table>
+    <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
+      <tr><td>task_id</td><td>BIGINT</td><td>NOT NULL · <code>idx_task_log_task</code></td><td>任务</td></tr>
+      <tr><td>seq</td><td>INT</td><td>NOT NULL · <code>UNIQUE(task_id, seq)</code></td><td>任务内自增序号，保证顺序</td></tr>
+      <tr><td>level</td><td>VARCHAR(16)</td><td>NOT NULL</td><td>DEBUG / INFO / STEP / WARN / ERROR / SUCCESS</td></tr>
+      <tr><td>step</td><td>VARCHAR(64)</td><td>NULL</td><td>所属步骤编码</td></tr>
+      <tr><td>message</td><td>TEXT</td><td>NOT NULL</td><td>日志内容（已脱敏，单条最长 8 KB）</td></tr>
+      <tr><td>log_time</td><td>DATETIME(3)</td><td>—</td><td>毫秒精度，用于计算步骤耗时</td></tr>
+    </tbody>
+  </table>
+  <p>写入方式：任务执行过程中先把日志缓存在 Redis 列表 <code>cscm:task:log:{task_id}</code>（前端实时轮询读取），任务进入终态后批量写入 <code>ssl_task_log</code> 并删除缓存键。这样既保证执行期间日志可见，又避免逐条写库。</p>
+
+  <h2>ssl_alert 告警</h2>
+  <table>
+    <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
+      <tr><td>alert_no</td><td>VARCHAR(64)</td><td>NOT NULL · UNIQUE</td><td>告警编号 <code>A-yyyyMMdd-NNNN</code></td></tr>
+      <tr><td>alert_type</td><td>VARCHAR(64)</td><td>NOT NULL · <code>idx_alert_type</code></td><td>CERT_EXPIRING · CERT_EXPIRED · ISSUE_FAILED · RENEW_FAILED · SSH_FAILED · HOST_KEY_MISMATCH · DEPLOY_FAILED · NGINX_CHECK_FAILED · HTTPS_FAILED · DNS_VERIFY_FAILED · DNS_CREDENTIAL_EXPIRED · TASK_FAILED · SCHEDULE_PAUSED</td></tr>
+      <tr><td>level</td><td>VARCHAR(16)</td><td>NOT NULL · <code>idx_alert_level</code></td><td>INFO / WARN / CRITICAL</td></tr>
+      <tr><td>title · content</td><td>VARCHAR(255) · TEXT</td><td>NOT NULL</td><td>标题与正文</td></tr>
+      <tr><td>object_type · object_id</td><td>VARCHAR(32) · BIGINT</td><td><code>idx_alert_object</code></td><td>告警对象（certificate / server / domain / dns_provider / task / schedule）</td></tr>
+      <tr><td>dedupe_key</td><td>VARCHAR(191)</td><td>NOT NULL · <code>idx_alert_dedupe</code></td><td><code>类型:对象类型:对象ID</code>，去重依据</td></tr>
+      <tr><td>status</td><td>VARCHAR(32)</td><td>NOT NULL · <code>idx_alert_status</code></td><td>OPEN / ACKNOWLEDGED / RESOLVED</td></tr>
+      <tr><td>repeat_count</td><td>INT</td><td>默认 1</td><td>重复次数</td></tr>
+      <tr><td>first_seen_at · last_seen_at</td><td>DATETIME</td><td>—</td><td>首次 / 最近发生时间</td></tr>
+      <tr><td>acked_by · acked_at · resolved_at</td><td>VARCHAR(64) · DATETIME · DATETIME</td><td>NULL</td><td>确认人、确认时间、恢复时间</td></tr>
+      <tr><td>channels_json</td><td>JSON</td><td>—</td><td>已推送的渠道列表</td></tr>
+      <tr><td colspan="4">+ <code>BaseModel</code> 字段</td></tr>
+    </tbody>
+  </table>
+
+  <h2>ssl_health_check 健康检查记录</h2>
+  <table>
+    <thead><tr><th>字段</th><th>类型</th><th>约束 / 索引</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT</td><td>PK</td><td>—</td></tr>
+      <tr><td>certificate_id · server_id · task_id</td><td>BIGINT</td><td><code>idx_health_cert</code></td><td>关联对象</td></tr>
+      <tr><td>domain_name</td><td>VARCHAR(255)</td><td>NOT NULL</td><td>被检测域名</td></tr>
+      <tr><td>check_type</td><td>VARCHAR(32)</td><td>NOT NULL</td><td><code>https</code> / <code>cert_verify</code></td></tr>
+      <tr><td>http_status · handshake_ms</td><td>INT · INT</td><td>NULL</td><td>HTTP 状态码、握手耗时</td></tr>
+      <tr><td>tls_ok · chain_valid · fingerprint_match</td><td>TINYINT(1)</td><td>—</td><td>握手 / 链 / 指纹比对结果</td></tr>
+      <tr><td>served_fingerprint</td><td>VARCHAR(64)</td><td>NULL</td><td>线上证书指纹</td></tr>
+      <tr><td>result</td><td>VARCHAR(16)</td><td><code>idx_health_result_time</code></td><td>PASS / WARN / FAIL</td></tr>
+      <tr><td>error_message</td><td>TEXT</td><td>NULL</td><td>失败原因</td></tr>
+      <tr><td>check_time</td><td>DATETIME</td><td>NOT NULL</td><td>检测时间</td></tr>
+    </tbody>
+  </table>
+
+  <h2>通知渠道与发送记录</h2>
+  <table>
+    <thead><tr><th>ssl_notification_channel</th><th>类型</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT PK</td><td>—</td></tr>
+      <tr><td>channel_name · channel_type</td><td>VARCHAR(128) · VARCHAR(32)</td><td>名称；类型 EMAIL / WECOM / DINGTALK / TELEGRAM / INAPP</td></tr>
+      <tr><td>config_ciphertext · config_version</td><td>TEXT · VARCHAR(32)</td><td>SMTP 参数、Webhook 地址、Bot Token 等，整体加密</td></tr>
+      <tr><td>recipients_masked</td><td>VARCHAR(255)</td><td>接收人摘要（脱敏），用于列表展示</td></tr>
+      <tr><td>min_level</td><td>VARCHAR(16)</td><td>最低通知级别 INFO / WARN / CRITICAL</td></tr>
+      <tr><td>enabled</td><td>TINYINT(1)</td><td>是否启用</td></tr>
+      <tr><td>last_sent_at · last_result</td><td>DATETIME · VARCHAR(16)</td><td>最近发送情况</td></tr>
+      <tr><td>remark</td><td>TEXT</td><td>备注</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>ssl_notification_log</th><th>类型</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>id</td><td>BIGINT PK</td><td>—</td></tr>
+      <tr><td>channel_id · alert_id</td><td>BIGINT · BIGINT</td><td>各建索引；测试发送时 alert_id 为空</td></tr>
+      <tr><td>subject · status · error_message</td><td>VARCHAR(255) · VARCHAR(16) · TEXT</td><td>主题、SUCCESS / FAILED、失败原因</td></tr>
+      <tr><td>sent_at</td><td>DATETIME</td><td>发送时间（建索引，按时间清理）</td></tr>
+    </tbody>
+  </table>
+
+  <h2>系统表（复用 Prism）</h2>
+  <p>用户、角色、权限、审计不新建表，直接使用 Prism 框架层的 <code>sys_*</code> 表。CSCM 只做两件事：通过 <code>init_data</code> 写入种子数据（角色、菜单与权限、参数配置、定时计划），以及在权限注册表中补充下表 "CSCM 新增" 列的内容。</p>
+  <table>
+    <thead><tr><th>表</th><th>关键字段</th><th>CSCM 新增</th></tr></thead>
+    <tbody>
+      <tr><td><code>sys_user</code></td><td>username（唯一）· password（Django 哈希）· nickname · email · phone · last_login_ip · status · roles</td><td>无结构变更；种子账号 <code>admin</code>（首次登录强制改密）</td></tr>
+      <tr><td><code>sys_role</code></td><td>name · code（唯一）· data_scope · status</td><td>五个内置角色：super_admin · sys_admin · cert_admin · ops · viewer</td></tr>
+      <tr><td><code>sys_menu</code></td><td>menu_type（目录 / 菜单 / 按钮）· name · title · path · component · permission · visible · order_num</td><td>7 个目录、18 个菜单、对应路由的按钮权限节点（约 40 个权限串）</td></tr>
+      <tr><td><code>sys_user_role</code> · <code>sys_role_menu</code></td><td>用户 ↔ 角色、角色 ↔ 菜单</td><td>内置角色的权限分配</td></tr>
+      <tr><td><code>sys_login_log</code></td><td>username · ok · msg_code · ip · user_agent</td><td>无</td></tr>
+      <tr><td><code>sys_operation_log</code></td><td>user_id · module · method · path · params（脱敏）· code · ip · cost_ms · trace_id</td><td>补充证书操作语义：申请 / 续期 / 部署 / 回滚等在中间件记录之上追加 <code>object_type</code> 与 <code>object_label</code></td></tr>
+      <tr><td><code>sys_config</code></td><td>key（唯一）· value · is_builtin</td><td>下表的 CSCM 参数</td></tr>
+      <tr><td><code>django_celery_beat_*</code></td><td>PeriodicTask · CrontabSchedule …</td><td>九条内置计划（见<a href="modules.html">功能模块</a>定时任务一节）</td></tr>
+    </tbody>
+  </table>
+
+  <h3>CSCM 参数配置（sys_config）</h3>
+  <table>
+    <thead><tr><th>分组</th><th>参数键</th><th>默认值</th></tr></thead>
+    <tbody>
+      <tr><td>ACME</td><td><code>cert.acme.environment</code> · <code>cert.acme.email</code> · <code>cert.acme.key_type</code> · <code>cert.acme.propagation_seconds</code></td><td>staging · （必填）· ecdsa · 60</td></tr>
+      <tr><td>续期</td><td><code>cert.renew.enabled</code> · <code>cert.renew.max_retry</code> · <code>cert.renew.backoff_minutes</code> · <code>cert.renew.fail_alert_threshold</code></td><td>true · 3 · <code>5,15,60</code> · 3</td></tr>
+      <tr><td>部署</td><td><code>cert.deploy.max_concurrent</code> · <code>cert.deploy.per_server</code> · <code>cert.deploy.health_retries</code> · <code>cert.deploy.health_interval</code> · <code>cert.deploy.auto_rollback</code> · <code>cert.deploy.hook_path</code></td><td>3 · 1 · 5 · 3 秒 · true · <code>/opt/cscm/hooks/deploy-hook.sh</code></td></tr>
+      <tr><td>到期预警</td><td><code>cert.expiry.levels</code></td><td><code>30,15,7,1</code></td></tr>
+      <tr><td>SSH</td><td><code>ssh.connect_timeout</code> · <code>ssh.command_timeout</code> · <code>ssh.host_key_policy</code></td><td>10 秒 · 60 秒 · strict（<b>界面不提供改为非 strict 的选项</b>）</td></tr>
+      <tr><td>告警</td><td><code>alert.silence.critical_minutes</code> · <code>alert.silence.warn_minutes</code></td><td>60 · 240</td></tr>
+      <tr><td>安全</td><td><code>security.allow_cidrs</code> · <code>security.mask_secret_chars</code></td><td>空（只允许连接已登记的服务器地址）· 4</td></tr>
+      <tr><td>存储</td><td><code>storage.certbot_config_dir</code> · <code>storage.certbot_work_dir</code> · <code>storage.certbot_logs_dir</code> · <code>storage.keep_releases</code></td><td><code>/var/lib/cscm/letsencrypt</code> · <code>…-work</code> · <code>/var/log/cscm/letsencrypt</code> · 5</td></tr>
+      <tr><td>保留</td><td><code>retention.task_log_days</code> · <code>retention.health_check_days</code> · <code>retention.alert_days</code></td><td>90 · 30 · 180</td></tr>
+    </tbody>
+  </table>
+
+  <h2>索引汇总</h2>
+  <table>
+    <thead><tr><th>表</th><th>索引</th><th>支撑的查询</th></tr></thead>
+    <tbody>
+      <tr><td>ssl_certificate</td><td>uk lineage · idx primary_domain · idx server_id · idx serial · idx fingerprint · idx not_after · idx status · idx expiry_level</td><td>列表筛选、按域名 / 序列号搜索、到期扫描、仪表盘分组统计</td></tr>
+      <tr><td>ssl_certificate_domain</td><td>uk domain_id · uk (certificate_id, domain_id)</td><td>申请前"域名是否已被覆盖"检查</td></tr>
+      <tr><td>ssl_domain</td><td>uk domain_name · idx server_id · idx dns_provider_id</td><td>域名唯一、按服务器 / 服务商筛选</td></tr>
+      <tr><td>ssl_task</td><td>uk task_no · idx (task_status, create_time) · idx (certificate_id, create_time) · idx (task_type, task_status) · idx celery_task_id</td><td>任务列表分页、证书详情的任务历史、并发任务检查</td></tr>
+      <tr><td>ssl_task_log</td><td>uk (task_id, seq)</td><td>按顺序读取日志</td></tr>
+      <tr><td>ssl_deployment</td><td>uk deploy_no · idx certificate_id · idx server_id · idx status · idx task_id</td><td>部署记录列表、回滚目标定位</td></tr>
+      <tr><td>ssl_alert</td><td>idx dedupe_key · idx status · idx (object_type, object_id) · idx level</td><td>去重查询、未处理列表</td></tr>
+      <tr><td>ssl_health_check</td><td>idx certificate_id · idx (result, check_time)</td><td>证书详情的检测结果、按时间清理</td></tr>
+    </tbody>
+  </table>
+
+  <h2>数据保留策略</h2>
+  <table>
+    <thead><tr><th>数据</th><th>保留期</th><th>清理方式</th></tr></thead>
+    <tbody>
+      <tr><td>ssl_task（SUCCESS / SKIPPED）</td><td>180 天</td><td>每周 <code>retention-clean</code></td></tr>
+      <tr><td>ssl_task（FAILED / CANCELLED）</td><td>长期保留，直到人工归档</td><td>—</td></tr>
+      <tr><td>ssl_task_log</td><td>90 天</td><td>同上</td></tr>
+      <tr><td>ssl_deployment · ssl_deployment_step</td><td>长期（审计需要）</td><td>—</td></tr>
+      <tr><td>ssl_health_check</td><td>30 天</td><td>同上</td></tr>
+      <tr><td>ssl_alert（RESOLVED）</td><td>180 天</td><td>同上</td></tr>
+      <tr><td>ssl_notification_log</td><td>90 天</td><td>同上</td></tr>
+      <tr><td>sys_operation_log · sys_login_log</td><td>90 天（Prism 默认）</td><td>Prism 自带计划</td></tr>
+      <tr><td>django_celery_results</td><td>7 天</td><td>celery 内置过期</td></tr>
+      <tr><td>业务服务器上的证书版本目录</td><td>最近 5 个版本</td><td>部署成功后由部署任务顺带清理</td></tr>
+    </tbody>
+  </table>
+
+  <h2>敏感数据存储约定</h2>
+  <table>
+    <thead><tr><th>数据</th><th>存放位置</th><th>保护方式</th></tr></thead>
+    <tbody>
+      <tr><td>DNS API Token / AccessKey</td><td><code>ssl_dns_provider.credential_ciphertext</code></td><td>AES-GCM 加密（AAD 绑定行与字段）；主密钥在数据库之外；API 仅回显末 4 位</td></tr>
+      <tr><td>SSH 私钥与口令</td><td><code>ssl_ssh_credential.private_key_ciphertext</code></td><td>同上；解密只发生在建立连接的瞬间，不落日志</td></tr>
+      <tr><td>通知渠道密钥（SMTP 密码、Webhook、Bot Token）</td><td><code>ssl_notification_channel.config_ciphertext</code></td><td>同上</td></tr>
+      <tr><td>证书私钥 privkey.pem</td><td>中央服务器 Certbot 目录（<b>不入库</b>）</td><td>文件权限 0600，属主为平台运行账号；目录仅该账号可读</td></tr>
+      <tr><td>ACME 账户密钥</td><td>Certbot 配置目录 <code>accounts/</code></td><td>同上；需纳入加密备份</td></tr>
+      <tr><td>加密主密钥</td><td>密钥文件（<code>CSCM_MASTER_KEY_FILE</code>，0600）</td><td>与数据库分离存放；支持多版本（<code>kid:key,...</code>）以便轮换；轮换后后台任务重加密旧数据</td></tr>
+      <tr><td>用户密码</td><td><code>sys_user.password</code></td><td>Django 默认哈希算法（Prism 已配置），不可逆</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <strong>禁止事项</strong>数据库中不得出现明文 DNS Token、SSH 私钥、证书私钥；任务日志与审计日志写入前必须经过脱敏过滤器（PEM 块、Token、口令字段替换为 <code>***</code>）。开发环境的 NAS 凭据只存在于本机 <code>.env</code>，不得写入代码默认值或文档。
+  </div>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

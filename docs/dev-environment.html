@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发环境（NAS） · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>开发环境（NAS）</h1>
+  <p class="lead">开发与测试阶段的 MySQL、Redis 全部连接局域网 NAS（192.168.5.88）上的共享实例，不使用本地数据库。本文记录 CSCM 已认领的资源、已验证的实况、本地工具链和端口规划。所有密码只放在本机 <code>.env</code>，文档与仓库中不出现明文。</p>
+
+  <h2>拓扑</h2>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-blue">开发机（Mac）</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-blue"><b>Vite 开发服务器</b><span>127.0.0.1:3007</span></div>
+          <span class="dg-h"><i>/api 代理</i></span>
+          <div class="dg-box dg-c-blue"><b>Django + Celery Worker + Beat</b><span>127.0.0.1:8010</span></div>
+          <div class="dg-box dg-c-green"><b>Certbot venv</b><span>独立虚拟环境 · Staging</span></div>
+          <div class="dg-box dg-c-green"><b>测试用 Nginx 容器</b><span>模拟业务服务器（可选）</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">NAS 192.168.5.88（飞牛 fnOS · Docker）</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>MySQL 8.4.13</b><span>:3306 · 库 <code>cscm_dev</code></span></div>
+          <div class="dg-box dg-c-violet"><b>Redis 8.8.4</b><span>:6379 · DB 9 · 前缀 <code>cscm:</code></span></div>
+          <div class="dg-box dg-c-amber"><b>MinIO</b><span>:9000 · CSCM 暂不使用</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>已认领的 NAS 资源</h2>
+  <table>
+    <thead><tr><th>资源</th><th>取值</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>MySQL 地址</td><td><code>192.168.5.88:3306</code>（容器 <code>mysql</code>，镜像 <code>mysql:8.4.13</code>）</td><td>共享实例；时区 SYSTEM（宿主为 CST）</td></tr>
+      <tr><td>业务库</td><td><code>cscm_dev</code></td><td>InnoDB · utf8mb4 · utf8mb4_0900_ai_ci；表由 <code>migrate</code> 创建</td></tr>
+      <tr><td>测试库</td><td><code>test_cscm_dev</code></td><td>Django 测试运行器自动创建 / 删除，账号对该库同样有全权（已实测）</td></tr>
+      <tr><td>应用账号</td><td><code>cscm</code>@<code>%</code></td><td>仅对 <code>cscm_dev.*</code> 与 <code>test_cscm_dev.*</code> 有全权；密码在 NAS 文档中心与本机 <code>.env</code> 中</td></tr>
+      <tr><td>Redis 地址</td><td><code>192.168.5.88:6379</code>（容器 <code>redis</code>，镜像 <code>redis:8.8.4-alpine</code>）</td><td>共享实例；<code>requirepass</code> 已开启；RDB 持久化、AOF 关闭</td></tr>
+      <tr><td>Redis DB</td><td><b>DB 9</b></td><td>缓存与 Celery broker 同库、统一前缀 <code>cscm:</code>（Celery 自身的 <code>kombu</code> 键除外）；2026-11-30 认领，读写探测通过</td></tr>
+      <tr><td>MinIO</td><td>未认领</td><td>CSCM 不存对象文件（证书文件在 Certbot 目录），开发阶段用不到</td></tr>
+    </tbody>
+  </table>
+  <div class="callout note">
+    <strong>为什么是 DB 9</strong>NAS 文档记录 DB 0–6 已分配，但 2026-11-30 实测 DB 7、DB 8 中分别有 12 / 18 个 <code>uamp:*</code> 键（会话 + kombu 绑定，数量在变化，说明 UAMP 正在使用这三个库），文档只登记了 DB 6。为避免冲突，CSCM 跳过 7、8 认领 DB 9，并已在 NAS 文档中心的 Redis、MySQL、隔离规划三页登记。
+  </div>
+
+  <h2>共享实例带来的两条约束</h2>
+  <h3>Redis 淘汰策略与任务可靠性</h3>
+  <p>NAS Redis 配置为 <code>maxmemory 1gb</code> + <code>allkeys-lru</code>：内存紧张时任意键都可能被淘汰，包括 Celery 队列里尚未被 Worker 领取的任务消息。CSCM 是任务驱动的系统，丢一条消息就意味着"任务一直停在 QUEUED"。应对分两层：</p>
+  <ul>
+    <li><b>设计层</b>：<code>ssl_task</code> 是唯一事实来源，Celery 只负责投递。增加补偿任务 <code>tasks.reconcile</code>（每 5 分钟）：找出 <code>QUEUED</code> 状态超过 3 分钟且 Worker 无心跳记录的任务，按 <code>task_id</code> 重新投递；任务函数以 <code>task_id</code> 幂等（已进入 RUNNING / 终态的任务直接返回）。</li>
+    <li><b>用量层</b>：Celery 结果后端用 MySQL（Prism 默认），Redis 里只放 broker 元数据、短期缓存和任务日志缓冲（24 小时过期），不放大对象；为 CSCM 缓存设置较短的 TTL。</li>
+  </ul>
+  <p>生产环境建议使用独立的 Redis 实例并把策略改为 <code>noeviction</code>（见<a href="plan.html">实施计划</a>的待确认项）。</p>
+  <h3>共享实例的操作纪律</h3>
+  <ul>
+    <li>MySQL、Redis、MinIO 三个容器是共享的：<b>非必要不重启，不删改其他项目的数据</b>；不在 NAS 上执行 <code>FLUSHALL</code> / <code>FLUSHDB</code>（排查 CSCM 问题时只删 <code>cscm:*</code> 前缀键）。</li>
+    <li>测试数据库 <code>test_cscm_dev</code> 由 Django 自动管理，不要手工在其中建表。</li>
+    <li>NAS 文档中心含明文开发凭据，仅限内网使用，不纳入任何公开仓库。</li>
+  </ul>
+
+  <h2>本地工具链</h2>
+  <table>
+    <thead><tr><th>组件</th><th>版本 / 说明</th></tr></thead>
+    <tbody>
+      <tr><td>Python</td><td>3.12（由 uv 管理：<code>uv python install 3.12</code>；系统自带 Python 版本更高，不要直接用于本项目）</td></tr>
+      <tr><td>uv</td><td>0.13.x；默认索引指向清华镜像，当前返回 403，安装依赖时用 <code>--default-index https://mirrors.aliyun.com/pypi/simple/</code> 覆盖（不改全局配置）</td></tr>
+      <tr><td>Node / npm</td><td>Node 24 LTS、npm 11；前端沿用 Prism 的 Vite 7 工程</td></tr>
+      <tr><td>Certbot</td><td>本机未安装。建议独立 venv：<code>uv venv ~/.venvs/certbot --python 3.12 &amp;&amp; uv pip install --python ~/.venvs/certbot certbot certbot-dns-cloudflare</code>，<code>CSCM_CERTBOT_BIN=~/.venvs/certbot/bin/certbot</code></td></tr>
+      <tr><td>Docker</td><td>29.x，已安装；用于起一台本地 Nginx 容器当"业务服务器"做部署联调</td></tr>
+      <tr><td>MySQL 客户端</td><td>可用 <code>uv run --with pymysql</code> 做临时查询，不必安装客户端</td></tr>
+    </tbody>
+  </table>
+
+  <h2>端口规划</h2>
+  <table>
+    <thead><tr><th>用途</th><th>地址</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>设计文档中心</td><td><code>http://127.0.0.1:8932/docs/</code></td><td><code>python3 -m http.server 8932 --bind 127.0.0.1</code>（在项目根目录执行），静态站点</td></tr>
+      <tr><td>高保真原型</td><td><code>http://127.0.0.1:8932/prototype/</code></td><td>同一个静态服务器</td></tr>
+      <tr><td>后端 API</td><td><code>http://127.0.0.1:8010</code></td><td>本机 8000 已被其他进程占用，CSCM 开发态使用 8010</td></tr>
+      <tr><td>前端开发服务器</td><td><code>http://127.0.0.1:3007</code></td><td><code>/api</code> 代理到 8010</td></tr>
+      <tr><td>测试用业务服务器</td><td><code>127.0.0.1:8443</code>（容器 SSH <code>2222</code>）</td><td>可选：带 OpenSSH + Nginx 的容器，用于部署 / 回滚 / Host Key 校验联调</td></tr>
+    </tbody>
+  </table>
+
+  <h2>环境变量</h2>
+  <p>完整占位符见项目根目录 <code>.env.example</code>。开发态（<code>DJANGO_SETTINGS_MODULE=config.settings.dev</code>）的关键项：</p>
+  <table>
+    <thead><tr><th>变量</th><th>开发态取值</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td><code>MYSQL_HOST</code> · <code>MYSQL_PORT</code></td><td><code>192.168.5.88</code> · <code>3306</code></td><td>—</td></tr>
+      <tr><td><code>MYSQL_DATABASE</code> · <code>MYSQL_USER</code> · <code>MYSQL_PASSWORD</code></td><td><code>cscm_dev</code> · <code>cscm</code> · （NAS 文档中心）</td><td>密码不写入任何文档</td></tr>
+      <tr><td><code>REDIS_URL</code></td><td><code>redis://:****@192.168.5.88:6379/9</code></td><td>DB 9</td></tr>
+      <tr><td><code>CSCM_REDIS_PREFIX</code></td><td><code>cscm:</code></td><td>所有缓存键的前缀</td></tr>
+      <tr><td><code>CSCM_MASTER_KEY_FILE</code></td><td><code>backend/var/keys/master.key</code></td><td>由 <code>manage.py generate_master_key</code> 生成，<code>0600</code>，已 git 忽略</td></tr>
+      <tr><td><code>CSCM_CERTBOT_BIN</code></td><td><code>~/.venvs/certbot/bin/certbot</code></td><td>展开为绝对路径</td></tr>
+      <tr><td><code>CSCM_CERTBOT_CONFIG_DIR</code> 等</td><td><code>backend/var/certbot/{config,work,logs}</code></td><td>开发态放在项目内、已 git 忽略</td></tr>
+      <tr><td><code>CSCM_ACME_ENV</code></td><td><code>staging</code></td><td>开发态一律 Staging，避免触发生产速率限制</td></tr>
+      <tr><td><code>CSCM_HOOKS_DIR</code></td><td><code>backend/var/hooks</code></td><td>由 <code>manage.py install_hooks</code> 生成</td></tr>
+    </tbody>
+  </table>
+
+  <h2>开发联调用的"业务服务器"</h2>
+  <p>部署链路（SSH、Host Key 校验、受限 Shell、sudo 助手）需要一台可控的目标机。开发阶段用本地 Docker 容器模拟，初始化脚本与生产完全相同：</p>
+  <ol>
+    <li>构建镜像： Debian/Ubuntu 基础 + <code>openssh-server</code> + <code>nginx</code>，暴露 <code>2222</code>（SSH）与 <code>8443</code>（HTTPS）。</li>
+    <li>在容器内执行 <code>scripts/bootstrap-business-server.sh --base /etc/nginx/ssl --central-ip 127.0.0.1</code>，创建 <code>cscm-deploy</code> 账号、目录、助手脚本、sudoers 与受限 Shell。</li>
+    <li>在平台登记服务器：<code>host=127.0.0.1 · port=2222 · ssl_base_path=/etc/nginx/ssl</code>，Host Key 指纹取容器内 <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> 的输出。</li>
+    <li>DNS 服务商用 Cloudflare / 阿里云等真实账号会改动线上解析；没有测试账号时，使用本地区域（如 <code>example.test</code>）+ 本地权威 DNS（如 <code>dnsmasq</code> / CoreDNS 插件）配合 Certbot manual Hook 做全流程演练，ACME 仍走 Staging。</li>
+  </ol>
+  <div class="callout warn">
+    <strong>不要用真实业务域名联调</strong>开发阶段只使用 Staging 环境和测试域名 / 测试 DNS 账号；生产域名的首次签发属于正式环境操作，需要授权并按<a href="deployment.html">部署方案</a>的上线步骤执行。
+  </div>
+
+  <h2>日常命令</h2>
+  <pre><code># 安装依赖（后端）
+cd backend &amp;&amp; uv sync --default-index https://mirrors.aliyun.com/pypi/simple/
+
+# 数据库迁移 + 初始数据（角色、菜单、内置定时任务）
+uv run python manage.py migrate
+uv run python manage.py init_data
+
+# 启动
+uv run python manage.py runserver 127.0.0.1:8010
+uv run celery -A config worker -Q certbot,deploy,check,notify,default -l info
+uv run celery -A config beat -l info
+cd ../frontend &amp;&amp; npm i &amp;&amp; npm run dev          # 3007
+
+# 自检
+uv run python manage.py check_secrets          # 主密钥与密文
+uv run python manage.py check --deploy         # 生产配置项自检（上线前）</code></pre>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>

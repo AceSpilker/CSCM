@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核心流程与状态机 · CSCM 系统设计</title>
+<link rel="stylesheet" href="doc.css?v=2">
+</head>
+<body>
+<main class="doc">
+
+  <h1>核心流程与状态机</h1>
+  <p class="lead">把原设计文档中的流程图落到可实现的步骤：每一步做什么、在哪里执行、失败怎么处理，以及证书、任务、部署、告警四个对象的状态迁移。实现时任务函数按本文的步骤编号写日志。</p>
+
+  <h2>证书申请流程</h2>
+  <p>对应任务类型 <code>CERT_ISSUE</code>，队列 <code>heavy</code>。步骤编号即写入 <code>ssl_task_log</code> 的 <code>step</code> 字段。</p>
+  <table>
+    <thead><tr><th>#</th><th>步骤</th><th>执行位置</th><th>成功判据</th><th>失败处理</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>PRECHECK</code> 预检</td><td>API / Worker</td><td>域名格式合法、未被其他证书覆盖、与主域名同属一台服务器、服务商凭证有效、服务器 SSH 在线、ACME 账户存在</td><td>不创建任务，返回具体原因（不可重试）</td></tr>
+      <tr><td>2</td><td><code>ACME_ORDER</code> 创建订单与私钥</td><td>Certbot</td><td>Certbot 生成新私钥（默认 ECDSA P-256）并向 ACME 发起订单</td><td>ACME 限速 → 标记失败等待下一窗口；其他错误按可重试处理</td></tr>
+      <tr><td>3</td><td><code>DNS_CHALLENGE</code> 添加 TXT 记录</td><td>DNS 适配层</td><td>每个待验证域名在 <code>_acme-challenge.&lt;域名&gt;</code> 下写入一条随机值 TXT（TTL 60～120）</td><td>API 认证失败 → 服务商置 ERROR、不可重试；网络错误 → 重试 1 次</td></tr>
+      <tr><td>4</td><td><code>DNS_PROPAGATION</code> 等待传播</td><td>DNS 适配层</td><td>轮询权威 NS 直到 TXT 可见，或达到服务商配置的传播等待秒数</td><td>超时 → 计为一次验证失败（可重试，最多 3 次）</td></tr>
+      <tr><td>5</td><td><code>VALIDATE</code> 完成验证</td><td>ACME</td><td>Let's Encrypt 校验通过；随后清理 TXT 记录（cleanup hook）</td><td>失败 → 记录 ACME 返回的问题详情</td></tr>
+      <tr><td>6</td><td><code>ISSUE</code> 签发</td><td>ACME</td><td><code>/live/&lt;lineage&gt;/fullchain.pem</code> 与 <code>privkey.pem</code> 生成</td><td>—</td></tr>
+      <tr><td>7</td><td><code>PARSE</code> 解析元数据</td><td>x509 服务</td><td>得到主域名、SAN、颁发机构、序列号、SHA-256 指纹、notBefore / notAfter、密钥类型；本地校验证书与私钥公钥匹配</td><td>不匹配 → 不入库，证书置 ERROR</td></tr>
+      <tr><td>8</td><td><code>PERSIST</code> 入库</td><td>Django ORM</td><td>写 <code>ssl_certificate</code> 与 <code>ssl_certificate_domain</code>，状态置 ACTIVE，计算到期级别</td><td>数据库异常 → 系统告警</td></tr>
+      <tr><td>9</td><td><code>ENQUEUE_DEPLOY</code> 创建部署任务</td><td>Worker</td><td><code>auto_deploy</code> 开启时投递 CERT_DEPLOY 到 <code>heavy</code> 队列</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <strong>私钥边界</strong>第 2 步之后产生的私钥只存在于中央服务器的 Certbot 配置目录（属主为平台运行账号，权限 0600）。第 7 步只读取公钥信息做比对，私钥内容不进入 Python 变量以外的任何日志、数据库字段或 API 响应。
+  </div>
+
+  <h2>自动续期流程</h2>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">每日两次</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>certbot renew</b><span>遍历全部 lineage</span></div>
+          <span class="dg-h"><i>未到窗口</i></span>
+          <div class="dg-box"><b>SKIPPED</b><span>任务结束，不签发</span></div>
+        </div>
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>到期的 lineage</b><span>剩余不足 1/3 有效期</span></div>
+          <span class="dg-h"><i>DNS-01</i></span>
+          <div class="dg-box dg-c-amber"><b>签发新证书</b><span>—</span></div>
+          <span class="dg-h"><i>Hook</i></span>
+          <div class="dg-box dg-c-violet"><b>Deploy Hook</b><span>每张证书触发一次</span></div>
+        </div>
+        <div class="dg-v"><i>重新解析元数据 · 更新到期时间</i></div>
+        <div class="dg-row">
+          <div class="dg-box dg-c-violet"><b>auto_deploy 开启</b><span>创建 CERT_DEPLOY</span></div>
+          <div class="dg-box"><b>auto_deploy 关闭</b><span>等待手动部署</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <h3>续期失败处理</h3>
+  <ol>
+    <li>保留原有有效证书，业务不受影响；证书状态置 ERROR，到期级别仍按原证书计算。</li>
+    <li>记录 ACME 或 DNS 适配层返回的具体原因到任务错误信息。</li>
+    <li>按错误类型决定是否重试（见下文"异常处理矩阵"），递增等待 5 → 15 → 60 分钟，最多 3 次。</li>
+    <li>超过重试次数后任务 FAILED，产生 RENEW_FAILED 告警（CRITICAL）。</li>
+    <li>其他证书的续期互不影响：每个 lineage 的续期由 Certbot 独立处理，单个失败不中断整轮。</li>
+  </ol>
+  <h3>手动续期与强制续期</h3>
+  <ul>
+    <li>手动续期执行 <code>certbot renew --cert-name &lt;lineage&gt;</code>；未到续期窗口时 Certbot 不签发，任务记为 SKIPPED 并提示"未进入续期窗口"。</li>
+    <li>勾选"强制续期"则追加 <code>--force-renewal</code>，确认弹窗明确提示速率限制（同组域名每周 5 张），并记录审计日志。</li>
+  </ul>
+
+  <h2>证书部署与回滚流程</h2>
+  <p>对应任务类型 <code>CERT_DEPLOY</code>，队列 <code>heavy</code>。每一步对应一条 <code>ssl_deployment_step</code> 记录，输出脱敏后保存。</p>
+  <table>
+    <thead><tr><th>#</th><th>步骤</th><th>远程动作</th><th>成功判据</th><th>失败处理</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>CONNECT</code></td><td>建立 SSH 连接</td><td>TCP 可达、Host Key 指纹与库中一致、公钥认证成功</td><td>超时 / 拒绝：可重试；指纹不符：不可重试，服务器置 ERROR 并 CRITICAL 告警</td></tr>
+      <tr><td>2</td><td><code>UPLOAD</code></td><td>以部署账号 SFTP 上传到 <code>&lt;base&gt;/&lt;域名&gt;/.incoming/&lt;task_id&gt;/</code>（暂存目录属主为部署账号）</td><td>两个文件写入完成</td><td>清理临时目录；可重试</td></tr>
+      <tr><td>3</td><td><code>VERIFY_CHECKSUM</code></td><td>远程 <code>sha256sum</code></td><td>与中央服务器计算的值一致</td><td>删除临时文件后重新上传一次；仍失败则 FAILED</td></tr>
+      <tr><td>4</td><td><code>CHECK_PAIR</code></td><td>远程比对证书与私钥的公钥指纹</td><td>一致</td><td><b>禁止部署</b>，不可重试，证书置 ERROR</td></tr>
+      <tr><td>5</td><td><code>SET_PERMS</code></td><td><code>chmod 644 fullchain.pem; chmod 600 privkey.pem</code>，属主为 root</td><td>权限与属主符合预期</td><td>FAILED（目录权限问题），提示修正属主</td></tr>
+      <tr><td>6</td><td><code>CREATE_RELEASE</code></td><td>移动为 <code>releases/&lt;yyyyMMddHHmmss&gt;/</code></td><td>目录存在且非空</td><td>FAILED；可重试</td></tr>
+      <tr><td>7</td><td><code>SWITCH_CURRENT</code></td><td>创建新软链后 <code>rename</code> 原子替换 <code>current</code></td><td><code>current</code> 指向新版本</td><td>FAILED；此时旧软链未变，无需回滚</td></tr>
+      <tr><td>8</td><td><code>NGINX_TEST</code></td><td><code>nginx -t</code></td><td>退出码 0</td><td>回滚到上一版本；WARN 告警</td></tr>
+      <tr><td>9</td><td><code>RELOAD</code></td><td><code>nginx -s reload</code>（或 <code>systemctl reload nginx</code>，按服务器配置）</td><td>退出码 0</td><td>回滚后再次 <code>nginx -t</code>；CRITICAL 告警</td></tr>
+      <tr><td>10</td><td><code>HEALTH_CHECK</code></td><td>中央服务器发起 HTTPS 请求</td><td>5 次重试（间隔 3 秒）内出现：握手成功、HTTP &lt; 500、线上证书指纹 = 本次部署证书指纹</td><td>回滚；CRITICAL 告警</td></tr>
+      <tr><td>11</td><td><code>ROLLBACK</code></td><td>把 <code>current</code> 指回上一版本并重载</td><td>上一版本软链恢复、<code>nginx -t</code> 通过</td><td>部署状态置 FAILED 并人工介入；保留全部版本目录</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>第 1～7 步任何失败：线上仍是旧证书，部署状态 FAILED，<b>不触发回滚</b>。</li>
+    <li>第 8～10 步失败：执行第 11 步，部署状态 ROLLED_BACK。</li>
+    <li>健康检查从中央服务器发起，经过 CDN 或代理时指纹可能不一致，此类域名可在证书配置中把健康检查模式设为"仅连通性"（待确认项之一）。</li>
+    <li>部署成功后更新 <code>ssl_certificate.last_deploy_time</code> 与服务器上的 <code>current</code> 版本号；保留最近 5 个版本，由清理任务删除更早的。</li>
+  </ul>
+
+  <h2>DNS-01 验证流程（双策略）</h2>
+  <div class="diagram">
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-violet">统一入口</div>
+      <div class="dg-layer-body">
+        <div class="dg-row"><div class="dg-box dg-c-violet"><b>DnsProviderAdapter</b><span>test_credentials · create_txt · delete_txt · list_txt · wait_propagation</span></div></div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">策略 A</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>官方 Certbot 插件</b><span>Cloudflare · Route 53 · Google Cloud DNS …</span></div>
+          <span class="dg-h"><i>运行时生成</i></span>
+          <div class="dg-box dg-c-amber"><b>凭证文件</b><span>INI / JSON · 0600 · 用后删除</span></div>
+          <span class="dg-h"><i>参数</i></span>
+          <div class="dg-box dg-c-amber"><b>--dns-&lt;plugin&gt;-credentials</b><span>--dns-&lt;plugin&gt;-propagation-seconds</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dg-layer">
+      <div class="dg-tag dg-t-amber">策略 B</div>
+      <div class="dg-layer-body">
+        <div class="dg-row">
+          <div class="dg-box dg-c-amber"><b>内置 Hook 适配器</b><span>阿里云 · DNSPod · 华为云 · RFC2136 …</span></div>
+          <span class="dg-h"><i>调用</i></span>
+          <div class="dg-box dg-c-amber"><b>dns-auth.py</b><span>读 CERTBOT_ALL_DOMAINS · 批量创建 TXT · 等待传播</span></div>
+          <span class="dg-h"><i>调用</i></span>
+          <div class="dg-box dg-c-amber"><b>dns-cleanup.py</b><span>删除 TXT</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>选择策略的依据只有一条：<b>该服务商是否有官方或可靠维护的 Certbot DNS 插件</b>。截至本设计编写时（Certbot 5.10 文档），官方插件覆盖 Cloudflare、Route 53、Google Cloud DNS、DigitalOcean、Linode、OVH、RFC 2136 等；阿里云、DNSPod（腾讯云）、华为云<b>没有官方插件</b>，社区插件维护状况不一，因此这三类默认走策略 B。策略 B 的 Hook 脚本由平台维护、随代码发布，运行时通过环境变量 <code>CERTBOT_DOMAIN</code>、<code>CERTBOT_VALIDATION</code>、<code>CERTBOT_ALL_DOMAINS</code> 获取参数，调用平台内的适配器完成增删；对多域名证书，auth 脚本一次性为全部域名创建记录并只等待一次传播。两种策略都把 TXT 记录的创建与清理写入任务日志。</p>
+  <div class="callout note">
+    <strong>为什么不用人工 TXT</strong>人工添加 TXT 记录无法支撑自动续期，原设计文档已明确排除。策略 B 的 Hook 是程序自动执行的脚本，不属于人工方式；Hook 路径会写入 Certbot 的续期配置，续期时自动再次调用。
+  </div>
+
+  <h2>状态机</h2>
+  <h3>证书状态（ssl_certificate.status）</h3>
+  <table>
+    <thead><tr><th>当前</th><th>事件</th><th>下一状态</th><th>副作用</th></tr></thead>
+    <tbody>
+      <tr><td>—</td><td>申请任务创建</td><td>PENDING</td><td>占用其覆盖的域名</td></tr>
+      <tr><td>PENDING</td><td>签发成功并入库</td><td>ACTIVE</td><td>写元数据；auto_deploy 开启则创建部署任务</td></tr>
+      <tr><td>PENDING</td><td>申请失败且重试耗尽</td><td>ERROR</td><td>CRITICAL 告警；释放域名占用需人工归档</td></tr>
+      <tr><td>ACTIVE</td><td>续期 / 检测失败且重试耗尽</td><td>ERROR</td><td>告警；原证书继续在线</td></tr>
+      <tr><td>ERROR</td><td>续期或重新申请成功</td><td>ACTIVE</td><td>关闭相关告警并发送恢复通知</td></tr>
+      <tr><td>ACTIVE / ERROR / PENDING</td><td>人工归档</td><td>ARCHIVED</td><td>停止续期与部署；释放域名；取消进行中的任务</td></tr>
+    </tbody>
+  </table>
+  <h3>到期级别（expiry_level，派生值）</h3>
+  <p>由每日扫描（<code>scan_expiry</code>）和每次证书解析后重新计算，<code>status</code> 为 PENDING 时为空，为 ARCHIVED 时不参与统计。</p>
+  <table>
+    <thead><tr><th>剩余有效期</th><th>级别</th><th>展示</th><th>通知</th></tr></thead>
+    <tbody>
+      <tr><td>&gt; 30 天</td><td>NORMAL</td><td>正常</td><td>不通知</td></tr>
+      <tr><td>15～30 天</td><td>REMIND</td><td>提醒</td><td>WARN</td></tr>
+      <tr><td>7～14 天</td><td>WARN</td><td>警告</td><td>WARN</td></tr>
+      <tr><td>1～6 天</td><td>CRITICAL</td><td>严重警告</td><td>CRITICAL</td></tr>
+      <tr><td>≤ 0 天</td><td>EXPIRED</td><td>已过期</td><td>CRITICAL</td></tr>
+    </tbody>
+  </table>
+  <h3>任务状态（ssl_task.task_status）</h3>
+  <table>
+    <thead><tr><th>当前</th><th>事件</th><th>下一状态</th></tr></thead>
+    <tbody>
+      <tr><td>PENDING</td><td>投递成功</td><td>QUEUED</td></tr>
+      <tr><td>QUEUED</td><td>Worker 领取</td><td>RUNNING</td></tr>
+      <tr><td>RUNNING</td><td>执行完成</td><td>SUCCESS</td></tr>
+      <tr><td>RUNNING</td><td>可重试错误且未超上限</td><td>RETRYING → QUEUED（到达退避时间后）</td></tr>
+      <tr><td>RUNNING / RETRYING</td><td>不可重试错误，或超过重试上限</td><td>FAILED</td></tr>
+      <tr><td>RUNNING</td><td>业务判断无需执行（未到续期窗口、证书已归档）</td><td>SKIPPED</td></tr>
+      <tr><td>PENDING / QUEUED</td><td>人工取消</td><td>CANCELLED</td></tr>
+      <tr><td>FAILED / CANCELLED</td><td>人工重试</td><td>新建一条 PENDING 任务（原任务不变）</td></tr>
+    </tbody>
+  </table>
+  <h3>部署状态（ssl_deployment.deploy_status）</h3>
+  <table>
+    <thead><tr><th>状态</th><th>含义</th><th>线上证书</th></tr></thead>
+    <tbody>
+      <tr><td>PENDING → RUNNING</td><td>已创建 / 执行中</td><td>旧版本</td></tr>
+      <tr><td>SUCCESS</td><td>10 步全部通过</td><td>新版本</td></tr>
+      <tr><td>FAILED</td><td>第 1～7 步失败，未改动 <code>current</code></td><td>旧版本（不受影响）</td></tr>
+      <tr><td>ROLLED_BACK</td><td>第 8～10 步失败，已回滚</td><td>旧版本（已恢复）</td></tr>
+    </tbody>
+  </table>
+  <h3>告警生命周期（ssl_alert）</h3>
+  <table>
+    <thead><tr><th>当前</th><th>事件</th><th>下一状态</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>—</td><td>监控任务发现问题</td><td>OPEN</td><td>按 <code>dedupe_key</code> 去重：已存在未关闭的同类告警时只累加 <code>repeat_count</code> 与 <code>last_seen_at</code></td></tr>
+      <tr><td>OPEN</td><td>人工确认</td><td>ACKNOWLEDGED</td><td>表示已有人跟进，不再重复推送</td></tr>
+      <tr><td>OPEN / ACKNOWLEDGED</td><td>对象恢复正常</td><td>RESOLVED</td><td>自动关闭并发送一次恢复通知</td></tr>
+    </tbody>
+  </table>
+
+  <h2>异常处理矩阵</h2>
+  <table>
+    <thead><tr><th>异常场景</th><th>典型错误</th><th>可重试</th><th>处理方式</th></tr></thead>
+    <tbody>
+      <tr><td>DNS API 验证失败 / 超时</td><td>传播超时、NXDOMAIN</td><td>是（最多 3 次）</td><td>保留旧证书；记录原因；耗尽后告警</td></tr>
+      <tr><td>DNS 服务商认证失败</td><td>401 / InvalidAccessKey</td><td>否</td><td>服务商置 ERROR；任务 FAILED；告警；需人工轮换凭证</td></tr>
+      <tr><td>Let's Encrypt 申请失败</td><td>订单无效、域名未授权</td><td>否</td><td>保留旧证书；记录 ACME 返回的问题详情；告警</td></tr>
+      <tr><td>ACME 限速</td><td>too many certificates / failed validations</td><td>否（等待下一窗口）</td><td>任务 FAILED 并标注限速；告警；不自动重试以免加剧</td></tr>
+      <tr><td>SSH 无法连接</td><td>超时、拒绝</td><td>是（递增退避）</td><td>服务器置 OFFLINE；告警；恢复后由补偿任务重新部署</td></tr>
+      <tr><td>Host Key 不匹配</td><td>fingerprint mismatch</td><td>否</td><td>服务器置 ERROR；CRITICAL 告警；停止一切部署直到人工重新确认指纹</td></tr>
+      <tr><td>证书上传失败 / 校验不符</td><td>sha256 不一致、磁盘满</td><td>是（1 次）</td><td>清理临时文件；保留旧版本</td></tr>
+      <tr><td>证书与私钥不匹配</td><td>key values mismatch</td><td>否</td><td>禁止部署；证书置 ERROR；告警</td></tr>
+      <tr><td>Nginx 配置检查失败</td><td>nginx -t 非 0</td><td>否</td><td>回滚旧版本；WARN 告警</td></tr>
+      <tr><td>Nginx Reload 失败</td><td>非 0 退出</td><td>否</td><td>回滚并再次 nginx -t；CRITICAL 告警</td></tr>
+      <tr><td>HTTPS 健康检查失败</td><td>超时、5xx、指纹不符</td><td>是（1 次，之后回滚）</td><td>回滚；CRITICAL 告警</td></tr>
+      <tr><td>服务器离线导致部署失败</td><td>—</td><td>—</td><td><b>不重新申请证书</b>；待服务器恢复后由 <code>offline-redeploy</code> 把中央服务器上的最新证书重新部署</td></tr>
+      <tr><td>Redis 不可用</td><td>连接失败</td><td>—</td><td>暂停新任务提交（API 返回 503 与 msgCode）；恢复后核对停留于 PENDING 的任务并补投</td></tr>
+      <tr><td>MySQL 连接失败</td><td>—</td><td>—</td><td>记录系统异常并停止相关业务操作；Worker 暂停领取新任务</td></tr>
+      <tr><td>Worker 执行中被杀</td><td>进程丢失</td><td>是（自动）</td><td>任务配置 <code>acks_late</code> + <code>reject_on_worker_lost</code>，由其他 Worker 重新领取；部署步骤幂等</td></tr>
+    </tbody>
+  </table>
+
+  <h2>并发控制与幂等</h2>
+  <table>
+    <thead><tr><th>控制点</th><th>实现</th><th>默认值</th></tr></thead>
+    <tbody>
+      <tr><td>同一证书同一时刻只有一个申请 / 续期 / 部署 / 回滚任务</td><td>投递前查询是否存在同类型且状态为 PENDING / QUEUED / RUNNING / RETRYING 的任务；Worker 内再加 Redis 锁 <code>cscm:lock:cert:{id}</code></td><td>锁超时 30 分钟</td></tr>
+      <tr><td>同一服务器并发部署数</td><td>Redis 计数信号量 <code>cscm:lock:server-deploy:{id}</code></td><td>1</td></tr>
+      <tr><td>全局并发部署数</td><td>Redis 信号量 <code>cscm:sem:deploy</code>（配置 <code>cert.deploy.max_concurrent</code>）</td><td>3</td></tr>
+      <tr><td>Certbot 串行</td><td>全局锁 <code>cscm:lock:certbot</code>，并与 Certbot 自身的锁文件兼容</td><td>1</td></tr>
+      <tr><td>DNS API 调用频率</td><td>按服务商的令牌桶 <code>cscm:throttle:dns:{provider_id}</code></td><td>每秒 5 次，可按服务商配置</td></tr>
+      <tr><td>部署幂等</td><td>版本目录名由证书指纹推导；目录已存在且校验值一致时跳过上传直接切换；临时目录按任务编号命名，重试前先清理</td><td>—</td></tr>
+      <tr><td>告警去重</td><td><code>dedupe_key = 告警类型:对象类型:对象ID</code>，未关闭的同类告警只累加次数；同类告警推送间隔不少于静默窗口</td><td>CRITICAL 1 小时，WARN 4 小时</td></tr>
+    </tbody>
+  </table>
+
+</main>
+<script src="doc-helper.js"></script>
+</body>
+</html>
