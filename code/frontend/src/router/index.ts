@@ -21,7 +21,7 @@ export const router = createRouter({
 })
 
 /** 把后端菜单树转成路由（component 与 views 目录一一对应；缺失组件回退到占位页）。 */
-function addMenuRoutes(nodes: any[], prefix = '') {
+export function addMenuRoutes(nodes: any[], prefix = '') {
   for (const m of nodes || []) {
     const full = m.path?.startsWith('/') ? m.path : (prefix ? prefix + '/' + (m.path || '') : '')
     if (m.component && !m.children?.length && m.path && !router.hasRoute(m.name)) {

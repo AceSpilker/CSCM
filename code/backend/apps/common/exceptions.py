@@ -1,4 +1,7 @@
 """业务异常与全局异常处理（docs/api.html：BizError → HTTP 200 + 业务码；422 → data.errors[]）。"""
+import logging
+
+from django.conf import settings
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404
 from rest_framework import exceptions as drf_exc
@@ -65,6 +68,13 @@ def exception_handler(exc, context):
         return Response(fail(429, "SYS.TOO_MANY_REQUESTS", "请求过于频繁"), status=429)
     if isinstance(exc, drf_exc.APIException):
         return Response(fail(exc.status_code, "SYS.API_ERROR", str(exc.detail)), status=exc.status_code)
-    # 未知异常：500 + 交还日志通道
+    if isinstance(exc, ValueError):
+        # 凭证解密等业务层校验失败：500 + msg（DEBUG 便于定位）
+        set_rollback()
+        return Response(fail(500, "SYS.SERVER_ERROR", str(exc)), status=500)
+    # 其余未知异常：500 JSON + 交还日志通道（DEBUG 页面无法用于 API 联调）
     set_rollback()
-    raise exc
+    if getattr(settings, "DEBUG", False):
+        logger = logging.getLogger("django.request")
+        logger.exception("unhandled API exception", exc_info=exc)
+    return Response(fail(500, "SYS.SERVER_ERROR", "服务器内部错误"), status=500)

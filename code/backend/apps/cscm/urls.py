@@ -1,5 +1,14 @@
-"""CSCM 业务路由（docs/api.html）：/api/v1/{servers,certificates,tasks,...}。
+"""CSCM 业务路由（docs/api.html）：/api/v1/{servers,credentials,domains,dns-providers,tasks,...}。"""
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
 
-阶段 1 起按资源注册；阶段 0 仅占位，保证路由聚合可加载。
-"""
-urlpatterns = []
+from apps.cscm import views_resource, views_task
+
+router = DefaultRouter(trailing_slash=True)
+router.register("servers", views_resource.ServerViewSet, basename="cscm-server")
+router.register("credentials", views_resource.CredentialViewSet, basename="cscm-credential")
+router.register("domains", views_resource.DomainViewSet, basename="cscm-domain")
+router.register("dns-providers", views_resource.DnsProviderViewSet, basename="cscm-provider")
+router.register("tasks", views_task.TaskViewSet, basename="cscm-task")
+
+urlpatterns = router.urls

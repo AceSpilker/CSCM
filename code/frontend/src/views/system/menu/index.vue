@@ -8,7 +8,7 @@ const tree = ref<any[]>([])
 const dlg = reactive({ visible: false, id: 0, form: { name: '', title: '', menu_type: 'menu', icon: '', path: '', component: '', permission: '', visible: true, order: 1, parentId: null as number | null } })
 
 async function load() {
-  tree.value = (await systemApi.menus()) as any[]
+  tree.value = (await systemApi.menus()) as unknown as any[]
 }
 
 function openCreate(parent?: any, type = 'menu') {

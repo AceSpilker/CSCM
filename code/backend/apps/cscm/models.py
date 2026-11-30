@@ -3,7 +3,8 @@
 所有模型继承 BaseModel：id 自增主键 + del_flag 逻辑删除 + create_by / create_time /
 update_by / update_time（六基础字段，每表无例外）。业务唯一键保留唯一索引；追加型表
 （任务日志 / 部署步骤 / 健康检查 / 通知记录）只追加不更新。凭证字段用 EncryptedTextField
-（AES-GCM，AAD 绑定表:字段:主键，docs/security.html）。
+（AES-GCM，AAD 绑定表:字段:主键，docs/security.html）；SecretMixin 必须写在 BaseModel 之前
+（MRO：super().save() 需先经过混入再落到 Model.save）。
 """
 from django.db import models
 
@@ -13,17 +14,17 @@ from apps.common.models import BaseModel
 V32 = dict(max_length=32)
 
 
-class SshCredential(BaseModel, SecretMixin):
+class SshCredential(SecretMixin, BaseModel):
     """ssl_ssh_credential：SSH 私钥密文独立成表（docs/database.html）。"""
 
     SECRET_FIELDS = ("private_key_ciphertext", "passphrase_ciphertext")
 
     credential_name = models.CharField(max_length=128, unique=True, verbose_name="凭证名称")
     key_type = models.CharField(max_length=32, verbose_name="密钥类型（ed25519 / rsa / ecdsa）")
-    private_key_ciphertext = models.TextField(verbose_name="私钥密文（AES-GCM）")
+    private_key_ciphertext = EncryptedTextField(verbose_name="私钥密文（AES-GCM）")
     private_key_version = models.CharField(max_length=16, verbose_name="主密钥版本号")
     public_key_fingerprint = models.CharField(max_length=128, verbose_name="公钥指纹（可展示）")
-    passphrase_ciphertext = models.TextField(blank=True, default="", verbose_name="私钥口令密文")
+    passphrase_ciphertext = EncryptedTextField(blank=True, default="", verbose_name="私钥口令密文")
     last_used_time = models.DateTimeField(null=True, blank=True, verbose_name="最近使用时间")
     remark = models.TextField(blank=True, default="", verbose_name="备注")
 
@@ -63,7 +64,7 @@ class Server(BaseModel):
         indexes = [models.Index(fields=["credential_id"], name="idx_server_credential_id")]
 
 
-class DnsProvider(BaseModel, SecretMixin):
+class DnsProvider(SecretMixin, BaseModel):
     """ssl_dns_provider：DNS 服务商 / Zone（docs/database.html）。"""
 
     SECRET_FIELDS = ("credential_ciphertext",)
@@ -74,7 +75,7 @@ class DnsProvider(BaseModel, SecretMixin):
     certbot_plugin = models.CharField(max_length=64, blank=True, default="", verbose_name="Certbot 插件名")
     zone_name = models.CharField(max_length=255, db_index=True, verbose_name="DNS Zone")
     auth_type = models.CharField(max_length=32, verbose_name="凭证类型（token / ak_sk）")
-    credential_ciphertext = models.TextField(verbose_name="凭证密文（JSON 结构整体加密）")
+    credential_ciphertext = EncryptedTextField(verbose_name="凭证密文（JSON 结构整体加密）")
     credential_version = models.CharField(max_length=32, verbose_name="主密钥版本")
     credential_status = models.CharField(max_length=32, blank=True, default="UNKNOWN", verbose_name="凭证状态")
     credential_expires_at = models.DateTimeField(null=True, blank=True, verbose_name="凭证有效期（人工录入）")
@@ -309,14 +310,14 @@ class HealthCheck(BaseModel):
         indexes = [models.Index(fields=["result", "check_time"], name="idx_health_result_time")]
 
 
-class NotificationChannel(BaseModel, SecretMixin):
+class NotificationChannel(SecretMixin, BaseModel):
     """ssl_notification_channel：通知渠道（docs/database-ops.html）。"""
 
     SECRET_FIELDS = ("config_ciphertext",)
 
     channel_name = models.CharField(max_length=128, verbose_name="渠道名称")
     channel_type = models.CharField(max_length=32, verbose_name="类型（EMAIL / WECOM / DINGTALK / TELEGRAM / INAPP）")
-    config_ciphertext = models.TextField(verbose_name="配置密文（SMTP / Webhook / Bot Token 整体加密）")
+    config_ciphertext = EncryptedTextField(verbose_name="配置密文（SMTP / Webhook / Bot Token 整体加密）")
     config_version = models.CharField(max_length=32, verbose_name="主密钥版本")
     recipients_masked = models.CharField(max_length=255, blank=True, default="", verbose_name="接收人摘要（脱敏）")
     min_level = models.CharField(max_length=16, default="INFO", verbose_name="最低通知级别")

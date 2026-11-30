@@ -11,7 +11,7 @@ const dlg = reactive({ visible: false, id: 0, name: '', code: '', remark: '', me
 const matrixDlg = reactive({ visible: false, role: null as any, checked: [] as number[] })
 
 async function load() {
-  roles.value = (await systemApi.roles()) as any[]
+  roles.value = (await systemApi.roles()) as unknown as any[]
   const tree: any = await systemApi.menus()
   menus.value = tree
 }

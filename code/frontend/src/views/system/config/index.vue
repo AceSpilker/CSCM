@@ -8,7 +8,7 @@ const list = ref<any[]>([])
 const edits = ref<Record<number, string>>({})
 
 async function load() {
-  list.value = (await systemApi.configs()) as any[]
+  list.value = (await systemApi.configs()) as unknown as any[]
 }
 
 async function save(row: any) {

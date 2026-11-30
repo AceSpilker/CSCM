@@ -7,7 +7,7 @@ const route = useRoute()
 </script>
 
 <template>
-  <PageShell :title="(route.meta.menu?.title as string) || '建设中'" desc="该页面随对应实施阶段交付">
+  <PageShell :title="((route.meta.menu as any)?.title as string) || '建设中'" desc="该页面随对应实施阶段交付">
     <div class="card">
       <div class="card-body" style="display: grid; place-items: center; min-height: 300px; color: var(--t3)">
         <div style="text-align: center">

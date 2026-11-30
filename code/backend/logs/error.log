@@ -28,3 +28,135 @@ Traceback (most recent call last):
                                                           ^^^^^^^^^^^^^^^^
 AttributeError: 'list' object has no attribute 'object_list'
 2026-11-30 16:38:22,340 ERROR [-] django.server "GET /api/v1/system/users/ HTTP/1.1" 500 98889
+2026-11-30 16:59:25,984 ERROR [6347e19afe33493a] django.request Internal Server Error: /api/v1/servers/2/test/
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/exception.py", line 55, in inner
+    response = get_response(request)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/base.py", line 197, in _get_response
+    response = wrapped_callback(request, *callback_args, **callback_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/views/decorators/csrf.py", line 65, in _view_wrapper
+    return view_func(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/viewsets.py", line 125, in view
+    return self.dispatch(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 515, in dispatch
+    response = self.handle_exception(exc)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 472, in handle_exception
+    response = exception_handler(exc, context)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/exceptions.py", line 70, in exception_handler
+    raise exc
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_resource.py", line 122, in test
+    result = check_server(server)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 98, in check_server
+    client, cred = _connect(server)
+                   ^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 45, in _connect
+    private_key = SecretBox.decrypt(cred.private_key_ciphertext,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/crypto.py", line 72, in decrypt
+    raise ValueError("密文格式非法（缺少 v1: 前缀）")
+ValueError: 密文格式非法（缺少 v1: 前缀）
+2026-11-30 16:59:26,049 ERROR [-] django.server "POST /api/v1/servers/2/test/ HTTP/1.1" 500 111651
+2026-11-30 17:03:59,957 ERROR [0ab68379c3a944fa] django.request Internal Server Error: /api/v1/servers/3/test/
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/exception.py", line 55, in inner
+    response = get_response(request)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/base.py", line 197, in _get_response
+    response = wrapped_callback(request, *callback_args, **callback_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/views/decorators/csrf.py", line 65, in _view_wrapper
+    return view_func(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/viewsets.py", line 125, in view
+    return self.dispatch(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 515, in dispatch
+    response = self.handle_exception(exc)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 472, in handle_exception
+    response = exception_handler(exc, context)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/exceptions.py", line 70, in exception_handler
+    raise exc
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_resource.py", line 122, in test
+    result = check_server(server)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 98, in check_server
+    client, cred = _connect(server)
+                   ^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 45, in _connect
+    private_key = SecretBox.decrypt(cred.private_key_ciphertext,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/crypto.py", line 72, in decrypt
+    raise ValueError("密文格式非法（缺少 v1: 前缀）")
+ValueError: 密文格式非法（缺少 v1: 前缀）
+2026-11-30 17:04:00,019 ERROR [-] django.server "POST /api/v1/servers/3/test/ HTTP/1.1" 500 111651
+2026-11-30 17:04:00,838 ERROR [5a112c8c27324cd2] django.request Internal Server Error: /api/v1/domains/1/
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/exception.py", line 55, in inner
+    response = get_response(request)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/handlers/base.py", line 197, in _get_response
+    response = wrapped_callback(request, *callback_args, **callback_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/views/decorators/csrf.py", line 65, in _view_wrapper
+    return view_func(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/viewsets.py", line 125, in view
+    return self.dispatch(request, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 515, in dispatch
+    response = self.handle_exception(exc)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 472, in handle_exception
+    response = exception_handler(exc, context)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/exceptions.py", line 70, in exception_handler
+    raise exc
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_resource.py", line 289, in destroy
+    res.domain_delete(domain, request.user.id)
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/resource.py", line 87, in domain_delete
+    covered = CertificateDomain.objects.filter(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/manager.py", line 87, in manager_method
+    return getattr(self.get_queryset(), name)(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1478, in filter
+    return self._filter_or_exclude(False, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1496, in _filter_or_exclude
+    clone._filter_or_exclude_inplace(negate, args, kwargs)
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1506, in _filter_or_exclude_inplace
+    self._query.add_q(Q(*args, **kwargs))
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1609, in add_q
+    clause, _ = self._add_q(q_object, self.used_aliases)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1641, in _add_q
+    child_clause, needed_inner = self.build_filter(
+                                 ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1491, in build_filter
+    lookups, parts, reffed_expression = self.solve_lookup_type(arg, summarize)
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1303, in solve_lookup_type
+    _, field, _, lookup_parts = self.names_to_path(lookup_splitted, self.get_meta())
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1769, in names_to_path
+    raise FieldError(
+django.core.exceptions.FieldError: Cannot resolve keyword 'certificate' into field. Choices are: certificate_id, create_by, create_time, del_flag, domain_id, id, is_primary, update_by, update_time
+2026-11-30 17:04:00,865 ERROR [-] django.server "DELETE /api/v1/domains/1/ HTTP/1.1" 500 148618

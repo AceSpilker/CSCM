@@ -18,7 +18,7 @@ async function load() {
 }
 
 async function loadRoles() {
-  roles.value = (await systemApi.roles()) as any[]
+  roles.value = (await systemApi.roles()) as unknown as any[]
 }
 
 function openCreate() {
