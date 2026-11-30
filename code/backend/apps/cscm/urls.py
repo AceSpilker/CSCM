@@ -2,7 +2,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from apps.cscm import views_cert, views_resource, views_task
+from apps.cscm import views_cert, views_deploy, views_resource, views_task
 
 router = DefaultRouter(trailing_slash=True)
 router.register("servers", views_resource.ServerViewSet, basename="cscm-server")
@@ -10,6 +10,7 @@ router.register("credentials", views_resource.CredentialViewSet, basename="cscm-
 router.register("domains", views_resource.DomainViewSet, basename="cscm-domain")
 router.register("dns-providers", views_resource.DnsProviderViewSet, basename="cscm-provider")
 router.register("certificates", views_cert.CertificateViewSet, basename="cscm-certificate")
+router.register("deployments", views_deploy.DeploymentViewSet, basename="cscm-deployment")
 router.register("tasks", views_task.TaskViewSet, basename="cscm-task")
 
 urlpatterns = router.urls

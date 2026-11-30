@@ -28,7 +28,8 @@ def _load(task_id: int) -> SslTask:
 
 
 # 可重试任务 → 重投函数（失败任务不无限重试：上限见 TASK_TYPES，docs/api.html）
-RETRYABLE_JOBS = {"SERVER_CHECK": "cscm.tasks.jobs.server_check", "NGINX_CHECK": "cscm.tasks.jobs.nginx_check"}
+RETRYABLE_JOBS = {"SERVER_CHECK": "cscm.tasks.jobs.server_check", "NGINX_CHECK": "cscm.tasks.jobs.nginx_check",
+                  "CERT_DEPLOY": "cscm.tasks.jobs.cert_deploy"}
 # 不可重试错误：Host Key 指纹不符属安全问题，必须人工处理（docs/security.html 红线）
 NON_RETRYABLE_CODES = {"SERVER.HOST_KEY_MISMATCH", "SERVER.SSH_AUTH_FAILED", "SERVER.NOT_FOUND"}
 
@@ -81,6 +82,45 @@ def _server_check(task_id: int):
         logger.exception("server_check failed")
         append_log(task.id, f"任务异常：{exc}", level="ERROR")
         _finish(task, False, error=str(exc), error_code="SYS.INTERNAL")
+
+
+@shared_task(name="cscm.tasks.jobs.cert_deploy")
+def _cert_deploy(task_id: int):
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.services.deploy import run_deploy
+
+        append_log(task.id, "开始证书部署（11 步编排）", step="CONNECT")
+        result = run_deploy(task)
+        _finish(task, True, summary=f"部署成功 {result['deployNo']} → v{result['version']}")
+        append_log(task.id, f"部署完成：{result['deployNo']}", level="SUCCESS")
+    except ValueError as exc:
+        append_log(task.id, f"部署失败：{str(exc)[:400]}", level="ERROR")
+        _finish(task, False, error=str(exc)[:800],
+                error_code="CERT.DEPLOY_FAILED", data=None)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("cert_deploy failed")
+        append_log(task.id, f"部署异常：{str(exc)[:400]}", level="ERROR")
+        _finish(task, False, error=str(exc)[:800], error_code="SYS.INTERNAL")
+
+
+@shared_task(name="cscm.tasks.jobs.cert_rollback")
+def _cert_rollback(task_id: int):
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.services.deploy import run_rollback_task
+
+        append_log(task.id, "开始版本回滚", step="ROLLBACK")
+        result = run_rollback_task(task)
+        _finish(task, True, summary=f"已回滚 {result['deployNo']} → v{result['version']}")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("cert_rollback failed")
+        append_log(task.id, f"回滚失败：{str(exc)[:400]}", level="ERROR")
+        _finish(task, False, error=str(exc)[:800], error_code="CERT.ROLLBACK_FAILED")
 
 
 @shared_task(name="cscm.tasks.jobs.cert_issue")

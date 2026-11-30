@@ -50,6 +50,7 @@ class CertificateViewSet(viewsets.ViewSet):
         "precheck": "cert:certificate:issue", "apply": "cert:certificate:issue",
         "update": "cert:certificate:update", "archive": "cert:certificate:archive",
         "renew": "cert:certificate:renew", "check": "cert:certificate:check",
+        "deploy": "cert:certificate:deploy",
     }
 
     def list(self, request):
@@ -126,6 +127,25 @@ class CertificateViewSet(viewsets.ViewSet):
             c.health_check_mode = body["healthCheckMode"]
         c.save(update_fields=["auto_renew", "auto_deploy", "health_check_mode", "update_time"])
         return Response(ok(cert_payload(c)))
+
+    @action(detail=True, methods=["post"])
+    def deploy(self, request, pk=None):
+        """手动部署（202 + 任务号；docs：部署确认由前端二次确认完成）。"""
+        c = Certificate.objects.filter(pk=pk).first()
+        if not c:
+            raise _err(404, "SYS.NOT_FOUND", "证书不存在")
+        if c.status != "ACTIVE":
+            raise _err(400, "CERT.NOT_ACTIVE", "仅有效证书可部署")
+        from apps.cscm.services.deploy import _combined_checksum
+        from apps.cscm.services.certbot import lineage_dir
+        if not (lineage_dir(c.lineage_name) / "fullchain.pem").exists():
+            raise _err(400, "CERT.LINEAGE_MISSING", "lineage 文件缺失（中央服务器 Certbot 目录）")
+        _combined_checksum(c.lineage_name)   # 顺带验证私钥可读
+        task = submit("CERT_DEPLOY", f"部署证书 {c.certificate_name}",
+                      params={"certificateId": c.id}, trigger="manual", user=request.user,
+                      certificate_id=c.id, server_id=c.server_id,
+                      dedupe_keys=(("certificate_id", c.id),))
+        return Response(ok({"taskId": task.id, "taskNo": task.task_no}, "TASK.ACCEPTED"), status=202)
 
     @action(detail=True, methods=["post"])
     def archive(self, request, pk=None):

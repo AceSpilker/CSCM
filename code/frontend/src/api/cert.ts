@@ -9,4 +9,5 @@ export const certApi = {
   update: (id: number, data: Record<string, unknown>) => http.put(`/api/v1/certificates/${id}/`, data),
   archive: (id: number) => http.post(`/api/v1/certificates/${id}/archive/`, {}),
   renew: (id: number, force = false) => http.post(`/api/v1/certificates/${id}/renew/`, { force }),
+  deploy: (id: number) => http.post(`/api/v1/certificates/${id}/deploy/`, {}),
 }

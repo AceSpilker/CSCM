@@ -38,6 +38,14 @@ async function load() {
   total.value = data.total
 }
 
+async function doDeploy(row: any) {
+  await ElMessageBox.confirm(
+    `将证书「${row.certificateName}」部署到目标服务器？部署会生成新版本目录、原子切换 current 并 reload。`,
+    '部署确认', { type: 'warning' })
+  const res: any = await certApi.deploy(row.id)
+  ElMessage.success(`部署任务已创建 ${res.taskNo}（部署记录页可看进度）`)
+}
+
 async function archive(row: any) {
   await ElMessageBox.confirm(
     `归档证书「${row.certificateName}」？归档后停止续期与部署并释放其覆盖的域名；已部署的证书文件不会自动删除。`,
@@ -107,6 +115,7 @@ onMounted(load)
                 <div class="actions">
                   <button class="btn btn-ghost btn-xs" @click="router.push(`/cert/certificates/${row.id}`)"><el-icon :size="12"><View /></el-icon></button>
                   <button class="btn btn-ghost btn-xs" @click="certApi.renew(row.id).then(() => ElMessage.success('续期任务已创建'))"><el-icon :size="12"><RefreshRight /></el-icon></button>
+                  <button class="btn btn-ghost btn-xs" @click="doDeploy(row)"><el-icon :size="12"><Promotion /></el-icon></button>
                   <button class="btn btn-ghost btn-xs" style="color: var(--red-text)" @click="archive(row)"><el-icon :size="12"><Delete /></el-icon></button>
                 </div>
               </td>
