@@ -1,0 +1,62 @@
+/* 设计令牌（docs/frontend.html 色彩 / 圆角 / 阴影，与 prototype/assets/prototype.css 一致） */
+:root {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #f8fafd;
+  --surface-3: #f1f4fa;
+  --border: #e8ecf3;
+  --border-2: #d8dfea;
+  --t1: #17223b;
+  --t2: #596683;
+  --t3: #98a2b8;
+  --t4: #bac2d2;
+  --p: #3d63f5;
+  --p-strong: #2b4bd8;
+  --p2: #7b61ff;
+  --p-grad: linear-gradient(135deg, #3d63f5, #7b61ff);
+  --p-weak: #edf1ff;
+  --green: #12b76a;
+  --green-weak: #e6f8f0;
+  --green-text: #0a8a52;
+  --amber: #f5a524;
+  --amber-weak: #fff6e0;
+  --amber-text: #b25e09;
+  --orange: #f97316;
+  --orange-weak: #fff0e4;
+  --orange-text: #c2410c;
+  --red: #ef4444;
+  --red-weak: #feecec;
+  --red-text: #c4351f;
+  --rose: #e11d48;
+  --violet: #8b5cf6;
+  --cyan: #0ea5e9;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --sh: 0 1px 2px rgba(23, 34, 59, 0.05), 0 1px 6px rgba(23, 34, 59, 0.04);
+  --sh-md: 0 8px 24px -12px rgba(23, 34, 59, 0.18);
+  --sh-p: 0 8px 20px -8px rgba(61, 99, 245, 0.45);
+  --sb-w: 246px;
+  --sb-w-mini: 72px;
+  --tb-h: 60px;
+  --gap: 16px;
+  --pad-x: 24px;
+  --pad-y: 20px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--t1);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}

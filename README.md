@@ -1,6 +1,6 @@
 # CSCM · 多服务器 SSL/TLS 证书集中管理平台
 
-基于 Prism（BasicFramework）脚手架的证书集中管理系统：一台中央服务器统一完成 Let's Encrypt 证书申请（DNS-01）、自动续期、分发部署与监控告警；业务服务器只接收证书文件并运行 Nginx。
+全新自研的证书集中管理平台：一台中央服务器统一完成 Let's Encrypt 证书申请（DNS-01）、自动续期、分发部署与监控告警；业务服务器只接收证书文件并运行 Nginx。后端 Django 5 + DRF + Celery、前端 Vue 3 + Element Plus，均为本项目原创代码（不依赖任何脚手架），实现遵循 docs/ 设计文档中心的约定（统一响应体、六基础字段、RBAC 权限串、三队列 Celery 等）。
 
 当前仓库处于 **设计阶段**：包含详细系统设计文档与高保真前端原型，业务代码尚未落地（实施计划见文档中心《实施计划与待确认》）。
 
@@ -8,9 +8,10 @@
 
 ```
 CSCM/
-├── docs/        # 设计文档中心（13 篇，doc-center 规范）
-├── prototype/   # 高保真原型（纯静态，hash 路由，无构建步骤）
-├── .env.example # 环境变量示例（仅占位符）
+├── docs/           # 设计文档中心（13 篇，doc-center 规范）
+├── prototype/      # 高保真原型（纯静态，hash 路由，无构建步骤）
+├── code/backend/   # 后端（Django 5 + DRF + Celery；开发端口 8010）
+├── code/frontend/  # 前端（Vue 3 + Vite + Element Plus；开发端口 3007）
 └── .gitignore
 ```
 
@@ -24,6 +25,8 @@ python3 -m http.server 8932 --bind 127.0.0.1
 
 - 设计文档中心：<http://127.0.0.1:8932/docs/>（建议按左侧顺序阅读）
 - 高保真原型：<http://127.0.0.1:8932/prototype/>（演示账号任意输入即可进入；数据为虚构，时间固定在 2026-11-30）
+- 系统前端（开发）：<http://127.0.0.1:3007/>（`code/frontend && npm run dev`；种子账号 admin / Basic@2026）
+- 系统后端（开发）：<http://127.0.0.1:8010/readyz>（`code/backend && .venv/bin/python manage.py runserver 127.0.0.1:8010`）
 
 ## 设计文档一览
 

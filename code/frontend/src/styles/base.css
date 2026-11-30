@@ -1,0 +1,132 @@
+/* 外壳与页面骨架（docs/frontend.html 布局约束：CSS Grid 铺满 + 局部滚动） */
+
+/* 1. 外壳：侧栏 + 顶栏 + 主区两行网格，自身不滚动 */
+.app {
+  display: grid;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  grid-template-columns: var(--sb-w) minmax(0, 1fr);
+  grid-template-rows: var(--tb-h) minmax(0, 1fr);
+  grid-template-areas:
+    'side top'
+    'side main';
+}
+.app.mini {
+  grid-template-columns: var(--sb-w-mini) minmax(0, 1fr);
+}
+
+/* 2. 侧栏：logo / 菜单（滚动区）/ 状态三行 */
+.sidebar {
+  grid-area: side;
+  display: grid;
+  grid-template-rows: var(--tb-h) minmax(0, 1fr) auto;
+  min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.sidebar .menu-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 10px;
+}
+.sidebar .side-foot {
+  border-top: 1px solid var(--border);
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--t2);
+}
+
+/* 3. 顶栏 */
+.topbar {
+  grid-area: top;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 4. 主区：页头 auto / 主体 1fr，本身不滚动 */
+.page {
+  grid-area: main;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--pad-y) var(--pad-x);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.page.no-head {
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+}
+.pg-body {
+  display: grid;
+  gap: var(--gap);
+  min-height: 0;
+  min-width: 0;
+}
+.pg-body > * {
+  min-width: 0;
+  min-height: 0;
+}
+.pg-head {
+  display: grid;
+  gap: 6px;
+  align-content: end;
+}
+.pg-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--t1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pg-desc {
+  color: var(--t2);
+  font-size: 13px;
+}
+.pg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* 5. 卡片：头 auto / 体 1fr，只有卡片体滚动 */
+.card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+  overflow: hidden;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px 0;
+}
+.card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--t1);
+}
+.card-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 18px;
+}
+.card-body.flush {
+  padding: 0;
+}
