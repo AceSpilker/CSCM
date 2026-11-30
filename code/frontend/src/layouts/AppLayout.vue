@@ -7,8 +7,35 @@ const store = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-/** 侧栏树（隐藏节点不进侧栏，如任务详情 / 证书详情 / 失败任务）。 */
-const sidebarMenus = computed(() => store.menus.filter((m) => !m.hidden && m.title !== '个人中心'))
+/** EP 图标名 → 图标组件（菜单 icon 存的是 EP 图标名，由 init_data 种子下发） */
+const ICONS: Record<string, any> = {
+  Odometer: 'Odometer', Monitor: 'Monitor', Cpu: 'Cpu', Link: 'Link', Connection: 'Connection',
+  Postcard: 'Postcard', Tickets: 'Tickets', EditPen: 'EditPen', Promotion: 'Promotion',
+  Operation: 'Operation', List: 'List', RefreshRight: 'RefreshRight', Timer: 'Timer',
+  DataLine: 'DataLine', AlarmClock: 'AlarmClock', CircleCheck: 'CircleCheck', Bell: 'Bell',
+  Document: 'Document', Memo: 'Memo', Key: 'Key', DocumentChecked: 'DocumentChecked',
+  Setting: 'Setting', User: 'User', Avatar: 'Avatar', Grid: 'Grid', Tools: 'Tools',
+  ChatDotRound: 'ChatDotRound', Menu: 'Menu',
+}
+
+/** 侧栏分组：目录 → 组标签 + 页面项（原型 .menu-label/.mi，两层平铺） */
+const groups = computed(() => {
+  const out: { label: string; items: { node: MenuNode; path: string }[] }[] = []
+  const walk = (nodes: MenuNode[], prefix: string) => {
+    for (const n of nodes) {
+      if (n.hidden || n.title === '个人中心') continue
+      const full = n.path.startsWith('/') ? n.path : `${prefix}/${n.path}`
+      if (n.children?.length) {
+        out.push({ label: n.title, items: [] })
+        walk(n.children, full)
+      } else if (out.length) {
+        out[out.length - 1].items.push({ node: n, path: full })
+      }
+    }
+  }
+  walk(store.menus, '')
+  return out
+})
 
 const breadcrumbs = computed(() => {
   const find = (nodes: MenuNode[], trail: string[] = []): string[] => {
@@ -37,10 +64,6 @@ function resolvePath(m: MenuNode): string {
   return find(store.menus, '') + '/' + m.path
 }
 
-function onMenuSelect(path: string) {
-  router.push(path.startsWith('/') ? path : '/' + path)
-}
-
 async function onLogout() {
   await store.logout()
   router.push('/login')
@@ -50,81 +73,78 @@ async function onLogout() {
 <template>
   <div class="app" :class="{ mini: store.mini }">
     <aside class="sidebar">
-      <div style="display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border)">
-        <div
-          style="width: 34px; height: 34px; border-radius: 10px; background: var(--p-grad); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 14px; box-shadow: var(--sh-p)"
-        >
-          CS
-        </div>
-        <div v-if="!store.mini" style="min-width: 0">
-          <div style="font-weight: 750; font-size: 15px; color: var(--t1)">CSCM</div>
-          <div style="font-size: 11px; color: var(--t3); white-space: nowrap">证书集中管理平台 · V2.0</div>
+      <div class="brand">
+        <div class="brand-logo">CS</div>
+        <div class="brand-text" style="min-width: 0">
+          <div class="brand-name">CSCM</div>
+          <div class="brand-sub">证书集中管理平台 · V2.0</div>
         </div>
       </div>
 
-      <div class="menu-scroll">
-        <el-menu
-          :collapse="store.mini"
-          :default-active="route.path"
-          :collapse-transition="false"
-          style="border-right: 0; background: transparent"
-          @select="onMenuSelect"
-        >
-          <template v-for="m in sidebarMenus" :key="m.id">
-            <el-sub-menu v-if="m.children?.length" :index="m.path">
-              <template #title>
-                <el-icon><component :is="m.icon || 'Menu'" /></el-icon>
-                <span>{{ m.title }}</span>
-              </template>
-              <template v-for="c in m.children" :key="c.id">
-                <el-menu-item v-if="!c.hidden" :index="resolvePath(c)">{{ c.title }}</el-menu-item>
-              </template>
-            </el-sub-menu>
-            <el-menu-item v-else-if="!m.hidden" :index="resolvePath(m)">
-              <el-icon><component :is="m.icon || 'Menu'" /></el-icon>
-              <template #title>{{ m.title }}</template>
-            </el-menu-item>
-          </template>
-        </el-menu>
+      <div class="menu">
+        <template v-for="(g, gi) in groups" :key="gi">
+          <div class="menu-label">{{ g.label }}</div>
+          <div
+            v-for="it in g.items"
+            :key="it.node.id"
+            class="mi"
+            :class="{ active: route.path === it.path }"
+            @click="router.push(it.path)"
+          >
+            <el-icon class="ico" :size="18">
+              <component :is="ICONS[it.node.icon] || 'Menu'" />
+            </el-icon>
+            <span>{{ it.node.title }}</span>
+          </div>
+        </template>
       </div>
 
       <div class="side-foot">
-        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px">
-          <span class="dot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)" />
-          <span>调度服务正常</span>
-        </div>
-        <div v-if="!store.mini" style="display: grid; gap: 4px; color: var(--t3)">
-          <div style="display: flex; justify-content: space-between"><span>Celery 队列</span><b style="color: var(--t2)">3 / 3 在线</b></div>
-          <div style="display: flex; justify-content: space-between"><span>Certbot</span><b style="color: var(--t2)">v5.10.0</b></div>
+        <div class="side-status">
+          <div class="ss-head">
+            <span class="dot dot-green pulse" />
+            调度服务正常
+          </div>
+          <div class="ss-row"><span>Celery 队列</span><b>3 / 3 在线</b></div>
+          <div class="ss-row"><span>上次续期检查</span><b>今日 03:17</b></div>
+          <div class="ss-row"><span>Certbot</span><b>v5.10.0</b></div>
         </div>
       </div>
     </aside>
 
     <header class="topbar">
-      <el-button text @click="store.mini = !store.mini" style="padding: 6px">
+      <el-button text class="icon-btn" style="width: 36px; height: 36px; padding: 0" @click="store.mini = !store.mini">
         <el-icon :size="18"><Expand v-if="store.mini" /><Fold v-else /></el-icon>
       </el-button>
-      <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--t3); min-width: 0; overflow: hidden">
+      <div class="crumbs">
         <template v-for="(b, i) in breadcrumbs" :key="i">
-          <span v-if="i" style="color: var(--t4)">/</span>
-          <span :style="i === breadcrumbs.length - 1 ? 'color: var(--t2); font-weight: 600' : ''">{{ b }}</span>
+          <span v-if="i" class="sep">/</span>
+          <b v-if="i === breadcrumbs.length - 1">{{ b }}</b>
+          <span v-else>{{ b }}</span>
         </template>
       </div>
-      <div style="display: flex; align-items: center; gap: 14px">
-        <el-tag type="primary" effect="light" round style="border: 0">
-          <el-icon style="vertical-align: -2px"><Plus /></el-icon> 新建
-        </el-tag>
-        <el-badge :value="0" :hidden="true">
-          <el-icon :size="17" style="color: var(--t2)"><Bell /></el-icon>
-        </el-badge>
-        <el-dropdown @command="(cmd: string) => (cmd === 'logout' ? onLogout() : router.push('/user-center'))">
-          <span style="display: flex; align-items: center; gap: 8px; cursor: pointer">
-            <el-avatar :size="30" style="background: var(--p-grad); font-size: 13px">
-              {{ (store.user?.nickname || store.user?.username || '?').slice(0, 1) }}
-            </el-avatar>
-            <span style="font-size: 13px; color: var(--t1); font-weight: 600">{{ store.user?.nickname || store.user?.username }}</span>
+      <div class="tb-right">
+        <div class="search">
+          <el-icon :size="15"><Search /></el-icon>
+          <span>搜索服务器、域名、证书</span>
+          <kbd>⌘K</kbd>
+        </div>
+        <button class="btn btn-primary" style="height: 34px; margin: 0 4px">
+          <el-icon :size="14"><Plus /></el-icon> 新建
+        </button>
+        <button class="icon-btn">
+          <el-icon :size="18"><Bell /></el-icon>
+          <span class="dot-badge" />
+        </button>
+        <el-dropdown @command="(cmd: any) => (cmd === 'logout' ? onLogout() : router.push('/user-center'))">
+          <div class="user">
+            <div class="avatar">{{ (store.user?.nickname || store.user?.username || '?').slice(0, 1) }}</div>
+            <div style="min-width: 0">
+              <div class="user-name">{{ store.user?.nickname || store.user?.username }}</div>
+              <div class="user-role">{{ (store.user?.roles || [])[0] || '—' }}</div>
+            </div>
             <el-icon :size="12" style="color: var(--t3)"><ArrowDown /></el-icon>
-          </span>
+          </div>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="profile">个人中心</el-dropdown-item>
@@ -138,24 +158,3 @@ async function onLogout() {
     <router-view />
   </div>
 </template>
-
-<style scoped>
-.dot {
-  box-shadow: 0 0 0 3px var(--green-weak);
-}
-.el-menu-item.is-active {
-  background: var(--p-weak);
-  color: var(--p-strong);
-  border-radius: 10px;
-}
-:deep(.el-menu) {
-  background: transparent;
-}
-:deep(.el-menu-item),
-:deep(.el-sub-menu__title) {
-  border-radius: 10px;
-  height: 42px;
-  line-height: 42px;
-  margin-bottom: 2px;
-}
-</style>

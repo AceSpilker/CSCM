@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageShell from '@/components/PageShell.vue'
+import Tabs from '@/components/Tabs.vue'
 import { fmtTime } from '@/api/request'
 import { credentialApi, serverApi } from '@/api/resource'
 
@@ -14,6 +15,13 @@ const creds = ref<any[]>([])
 const query = reactive({ page: 1, page_size: 20, search: '' })
 
 const TABS = [['ALL', '全部'], ['ONLINE', '在线'], ['OFFLINE', '离线'], ['DISABLED', '已禁用']] as const
+const tabItems = computed(() => TABS.map(([k, label]) => ({ key: k, label })))
+
+const sshPill = (v: string) => v === 'ONLINE' ? 'pill-green' : v === 'OFFLINE' ? 'pill-red' : 'pill-gray'
+const sshText = (v: string) => v === 'ONLINE' ? '在线' : v === 'OFFLINE' ? '离线' : '未知'
+const nginxPill = (v: string) => v === 'RUNNING' ? 'pill-green' : v === 'STOPPED' ? 'pill-red' : 'pill-gray'
+const nginxText = (v: string) => v === 'RUNNING' ? '运行中' : v === 'STOPPED' ? '已停止' : '未知'
+const diskPct = (row: any) => (row.diskTotalGb ? Math.round(((row.diskUsedGb || 0) / row.diskTotalGb) * 100) : null)
 
 async function load() {
   const data: any = await serverApi.list({ ...query, tab: tab.value })
@@ -64,16 +72,14 @@ async function save() {
 }
 
 async function testConn(row: any) {
-  // 测试连接（同步）：指纹不符 / 认证失败按业务错误提示
   const data: any = await serverApi.test(row.id)
   ElMessage.success(`在线 · 延迟 ${data.latencyMs}ms · Nginx ${data.nginx} ${data.nginxVersion || ''}`)
   await load()
 }
 
 async function check(row: any) {
-  // 检测（202 + 任务号）：可跳转任务详情
-  await serverApi.check(row.id)
-  ElMessage.success(`检测任务已创建：${'任务 ' + row.serverName}（自动化管理 → 任务管理）`)
+  const res: any = await serverApi.check(row.id)
+  ElMessage.success(`检测任务已创建 ${res.taskNo}（自动化管理 → 任务管理）`)
 }
 
 async function remove(row: any) {
@@ -89,76 +95,83 @@ onMounted(() => (load(), loadCreds()))
 <template>
   <PageShell title="服务器管理" desc="统一管理需要部署证书的业务服务器；SSH 凭证加密存储，Host Key 严格校验">
     <template #actions>
-      <el-button @click="load"><el-icon><Refresh /></el-icon> 刷新</el-button>
-      <el-button type="primary" @click="openCreate"><el-icon><Plus /></el-icon> 新增服务器</el-button>
+      <button class="btn" @click="load"><el-icon :size="14"><Refresh /></el-icon> 刷新</button>
+      <button class="btn btn-primary" @click="openCreate"><el-icon :size="14"><Plus /></el-icon> 新增服务器</button>
     </template>
-    <div class="card">
-      <div class="card-body flush">
-        <div style="display: flex; align-items: center; gap: 10px; padding: 12px 18px 0">
-          <el-radio-group v-model="tab" @change="((query.page = 1), load())">
-            <el-radio-button v-for="[v, t] in TABS" :key="v" :value="v">{{ t }}</el-radio-button>
-          </el-radio-group>
-          <el-input v-model="query.search" placeholder="搜索名称、IP、用户" clearable style="width: 220px" @change="((query.page = 1), load())" />
+    <section class="card list-card">
+      <Tabs :items="tabItems" :active="tab" @change="((tab = $event), (query.page = 1), load())" />
+      <div class="toolbar">
+        <div class="input w-sm">
+          <el-icon :size="15"><Search /></el-icon>
+          <input v-model="query.search" placeholder="搜索名称、IP、用户" @keyup.enter="((query.page = 1), load())" />
         </div>
-        <el-table :data="list" height="100%">
-          <el-table-column label="服务器" min-width="190">
-            <template #default="{ row }">
-              <el-link type="primary" @click="router.push(`/resource/servers/${row.id}`)">
-                <b>{{ row.serverName }}</b>
-              </el-link>
-              <div class="sub">{{ row.osType }}<template v-if="row.remark"> · {{ row.remark }}</template></div>
-            </template>
-          </el-table-column>
-          <el-table-column label="地址" min-width="140">
-            <template #default="{ row }"><span class="mono">{{ row.host }}:{{ row.sshPort }}</span></template>
-          </el-table-column>
-          <el-table-column label="SSH 用户" width="110">
-            <template #default="{ row }"><span class="mono">{{ row.sshUsername }}</span></template>
-          </el-table-column>
-          <el-table-column label="Nginx" width="110">
-            <template #default="{ row }">
-              <el-tag size="small" :type="row.nginxStatus === 'RUNNING' ? 'success' : row.nginxStatus === 'STOPPED' ? 'danger' : 'info'">
-                {{ row.nginxStatus === 'RUNNING' ? '运行中' : row.nginxStatus === 'STOPPED' ? '已停止' : '未知' }}
-              </el-tag>
-              <div class="sub mono" v-if="row.nginxVersion">v{{ row.nginxVersion }}</div>
-            </template>
-          </el-table-column>
-          <el-table-column label="SSH 状态" width="100">
-            <template #default="{ row }">
-              <el-tag size="small" :type="row.sshStatus === 'ONLINE' ? 'success' : row.sshStatus === 'OFFLINE' ? 'danger' : 'info'">
-                {{ row.sshStatus === 'ONLINE' ? '在线' : row.sshStatus === 'OFFLINE' ? '离线' : '未知' }}
-              </el-tag>
-              <div class="sub" v-if="row.sshLatencyMs != null">{{ row.sshLatencyMs }} ms</div>
-            </template>
-          </el-table-column>
-          <el-table-column label="关联" width="130">
-            <template #default="{ row }">
-              <el-tag size="small" type="primary" effect="plain">{{ row.domainCount }} 域名</el-tag>
-              <el-tag size="small" type="warning" effect="plain" style="margin-left: 4px">{{ row.certCount }} 证书</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="最近检测" width="130">
-            <template #default="{ row }"><span class="sub">{{ fmtTime(row.lastCheckTime) }}</span></template>
-          </el-table-column>
-          <el-table-column label="状态" width="80">
-            <template #default="{ row }">
-              <el-tag size="small" :type="row.status === 'ENABLED' ? 'success' : 'info'">{{ row.status === 'ENABLED' ? '启用' : '禁用' }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="200" align="right" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="testConn(row)">测试</el-button>
-              <el-button link @click="check(row)">检测</el-button>
-              <el-button link @click="openEdit(row)">编辑</el-button>
-              <el-button link type="danger" @click="remove(row)">删除</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div style="display: flex; justify-content: flex-end; padding: 12px 18px">
-          <el-pagination v-model:current-page="query.page" :page-size="query.page_size" :total="total" layout="total, prev, pager, next" @current-change="load" />
-        </div>
+        <div class="spacer" />
+        <span style="font-size: 12.5px; color: var(--t3)">共 {{ total }} 台</span>
       </div>
-    </div>
+      <div class="list-scroll">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th style="width: 220px">服务器</th><th>地址</th><th>SSH 用户</th><th>Nginx</th>
+              <th>SSH 状态</th><th>关联</th><th>最近检测</th><th>状态</th><th style="width: 190px"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in list" :key="row.id" class="clickable" @click="router.push(`/resource/servers/${row.id}`)">
+              <td>
+                <div class="ncell">
+                  <span class="ncell-ico" style="background: var(--p-weak); color: var(--p-strong)"><el-icon :size="16"><Cpu /></el-icon></span>
+                  <div>
+                    <b>{{ row.serverName }}</b>
+                    <span class="sub">{{ row.osType }}<template v-if="row.remark"> · {{ row.remark }}</template></span>
+                  </div>
+                </div>
+              </td>
+              <td><span class="mono num">{{ row.host }}:{{ row.sshPort }}</span></td>
+              <td><span class="mono">{{ row.sshUsername }}</span></td>
+              <td>
+                <span class="pill" :class="nginxPill(row.nginxStatus)"><span class="dot" />{{ nginxText(row.nginxStatus) }}</span>
+                <div class="sub mono" v-if="row.nginxVersion">v{{ row.nginxVersion }}</div>
+              </td>
+              <td>
+                <span class="pill" :class="sshPill(row.sshStatus)"><span class="dot" />{{ sshText(row.sshStatus) }}</span>
+                <div class="sub" v-if="row.sshLatencyMs != null">{{ row.sshLatencyMs }} ms</div>
+              </td>
+              <td>
+                <div class="chips" style="flex-wrap: nowrap">
+                  <span class="tag tag-blue">{{ row.domainCount }} 域名</span>
+                  <span class="tag tag-violet">{{ row.certCount }} 证书</span>
+                </div>
+              </td>
+              <td><span class="mono" style="font-size: 12px; color: var(--t2)">{{ fmtTime(row.lastCheckTime) }}</span></td>
+              <td>
+                <span class="pill" :class="row.status === 'ENABLED' ? 'pill-green' : 'pill-gray'">
+                  <span class="dot" />{{ row.status === 'ENABLED' ? '启用' : '禁用' }}
+                </span>
+              </td>
+              <td class="r">
+                <div class="actions" @click.stop>
+                  <button class="btn btn-soft btn-xs" @click="testConn(row)"><el-icon :size="12"><Connection /></el-icon> 测试</button>
+                  <button class="btn btn-ghost btn-xs" @click="check(row)"><el-icon :size="12"><DataLine /></el-icon> 检测</button>
+                  <button class="btn btn-ghost btn-xs" @click="openEdit(row)"><el-icon :size="12"><Edit /></el-icon></button>
+                  <button class="btn btn-ghost btn-xs" style="color: var(--red-text)" @click="remove(row)"><el-icon :size="12"><Delete /></el-icon></button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!list.length">
+              <td colspan="9"><div class="tbl-empty"><el-icon :size="36" style="color: var(--t4)"><Box /></el-icon><div>暂无服务器，点击右上角「新增服务器」</div></div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span>共 {{ total }} 条 · 每页 {{ query.page_size }} 条</span>
+        <span class="spacer" />
+        <button class="pg" :disabled="query.page <= 1" @click="((query.page--), load())"><el-icon :size="13"><ArrowLeft /></el-icon></button>
+        <button class="pg active">{{ query.page }}</button>
+        <button class="pg" :disabled="query.page * query.page_size >= total" @click="((query.page++), load())"><el-icon :size="13"><ArrowRight /></el-icon></button>
+      </div>
+    </section>
 
     <el-dialog v-model="dlg.visible" :title="dlg.id ? '编辑服务器' : '新增服务器'" width="620px">
       <el-form label-width="130px">
@@ -167,16 +180,16 @@ onMounted(() => (load(), loadCreds()))
         <el-form-item label="SSH 端口"><el-input-number v-model="dlg.sshPort" :min="1" :max="65535" /></el-form-item>
         <el-form-item label="SSH 用户" required><el-input v-model="dlg.sshUsername" placeholder="部署专用用户，如 cscm-deploy" /></el-form-item>
         <el-form-item label="SSH 凭证" required>
-          <el-select v-model="dlg.credentialId" style="width: 100%" placeholder="选择凭证（凭证管理在下方域名页或暂用接口创建）">
+          <el-select v-model="dlg.credentialId" style="width: 100%" placeholder="选择凭证">
             <el-option v-for="c in creds" :key="c.id" :value="c.id" :label="`${c.credentialName}（${c.keyType} · ${c.privateKeyMasked}）`" />
           </el-select>
         </el-form-item>
         <el-form-item label="Host Key 指纹" required>
-          <el-input v-model="dlg.hostKeyFingerprint" :disabled="!!dlg.id" placeholder="SHA256:…（首连确认后不可随意变更）" class="mono-input" />
+          <el-input v-model="dlg.hostKeyFingerprint" :disabled="!!dlg.id" placeholder="SHA256:…（首连确认后不可随意变更）" />
         </el-form-item>
         <el-form-item label="操作系统"><el-input v-model="dlg.osType" placeholder="ubuntu / debian / centos" /></el-form-item>
-        <el-form-item label="Nginx 路径"><el-input v-model="dlg.nginxPath" class="mono-input" /></el-form-item>
-        <el-form-item label="证书部署根目录"><el-input v-model="dlg.sslBasePath" class="mono-input" /></el-form-item>
+        <el-form-item label="Nginx 路径"><el-input v-model="dlg.nginxPath" /></el-form-item>
+        <el-form-item label="证书部署根目录"><el-input v-model="dlg.sslBasePath" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="dlg.remark" type="textarea" /></el-form-item>
       </el-form>
       <template #footer>
@@ -186,9 +199,3 @@ onMounted(() => (load(), loadCreds()))
     </el-dialog>
   </PageShell>
 </template>
-
-<style scoped>
-.mono, :deep(.mono) { font-family: var(--mono); }
-.sub { font-size: 11.5px; color: var(--t3); margin-top: 2px; }
-.mono-input :deep(input) { font-family: var(--mono); }
-</style>

@@ -4099,3 +4099,2138 @@ Call stack:
     level(format, *args, extra=extra)
 Message: '"%s" %s %s'
 Arguments: ('GET /api/v1/dns-providers/ HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/auth/me/ HTTP/1.1', '200', '8726')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/ HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/credentials/?page=1&page_size=100 HTTP/1.1', '200', '692')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/?page_size=100 HTTP/1.1', '200', '83')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page_size=100 HTTP/1.1', '200', '1204')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/domains/?page=1&page_size=20&search= HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/ HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/auth/me/ HTTP/1.1', '200', '8726')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/credentials/?page=1&page_size=100 HTTP/1.1', '200', '692')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/?page_size=100 HTTP/1.1', '200', '83')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page_size=100 HTTP/1.1', '200', '1204')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/domains/?page=1&page_size=20&search= HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/ HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/credentials/?page=1&page_size=100 HTTP/1.1', '200', '692')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ONLINE HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=OFFLINE HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=DISABLED HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=OFFLINE HTTP/1.1', '200', '82')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/auth/me/ HTTP/1.1', '200', '8726')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/credentials/?page=1&page_size=100 HTTP/1.1', '200', '692')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/?page_size=1 HTTP/1.1', '200', '81')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/domains/?page_size=1 HTTP/1.1', '200', '81')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page_size=100 HTTP/1.1', '200', '1204')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/tasks/?page_size=6 HTTP/1.1', '200', '1027')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/credentials/?page=1&page_size=100 HTTP/1.1', '200', '692')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page=1&page_size=20&search=&tab=ALL HTTP/1.1', '200', '1203')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/domains/?page_size=1 HTTP/1.1', '200', '81')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/dns-providers/?page_size=1 HTTP/1.1', '200', '81')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/servers/?page_size=100 HTTP/1.1', '200', '1204')
+--- Logging error ---
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 464, in format
+    return self._format(record)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 460, in _format
+    return self._fmt % values
+           ~~~~~~~~~~^~~~~~~~
+KeyError: 'trace_id'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 1160, in emit
+    msg = self.format(record)
+          ^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 999, in format
+    return fmt.format(record)
+           ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 706, in format
+    s = self.formatMessage(record)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 675, in formatMessage
+    return self._style.format(record)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/logging/__init__.py", line 466, in format
+    raise ValueError('Formatting field not found in record: %s' % e)
+ValueError: Formatting field not found in record: 'trace_id'
+Call stack:
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 228, in handle
+    self.handle_one_request()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 253, in handle_one_request
+    handler.run(self.server.get_app())
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 138, in run
+    self.finish_response()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 174, in finish_response
+    super().finish_response()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/handlers.py", line 196, in finish_response
+    self.close()
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 158, in close
+    super().close()
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/wsgiref/simple_server.py", line 34, in close
+    self.request_handler.log_request(
+  File "/Users/mrlin/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/server.py", line 557, in log_request
+    self.log_message('"%s" %s %s',
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/core/servers/basehttp.py", line 213, in log_message
+    level(format, *args, extra=extra)
+Message: '"%s" %s %s'
+Arguments: ('GET /api/v1/tasks/?page_size=6 HTTP/1.1', '200', '1027')
