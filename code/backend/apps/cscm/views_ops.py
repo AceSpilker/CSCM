@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.common.exceptions import BizError
 from apps.common.models import fill_audit_user
 from apps.common.permissions import RbacPermission
-from apps.common.response import ok
+from apps.common.response import ok, lt
 from apps.system.models import Config
 
 # 续期页展示的参数分组（database-ops.html 参数表）
@@ -69,11 +69,21 @@ class RenewalViewSet(viewsets.ViewSet):
         return Response(ok({"changed": changed}))
 
 
+BUILTIN_SCHEDULES = {"certbot 续期检查", "证书到期扫描", "服务器连接检测", "HTTPS 健康检查", "证书有效性检测",
+                     "DNS 解析检测", "离线补偿部署", "保留期清理", "任务补偿重投"}
+CRON_FIELDS = ("minute", "hour", "day_of_month", "month_of_year", "day_of_week")
+
+
+def _cron_text(cr) -> str:
+    return f"{cr.minute} {cr.hour} {cr.day_of_month} {cr.month_of_year} {cr.day_of_week}"
+
+
 class ScheduleViewSet(viewsets.ViewSet):
-    """Beat 定时任务管理（docs/modules.html 定时任务：启停 / 立即执行 / 下次执行）。"""
+    """Beat 定时任务管理（docs/modules.html 定时任务：启停 / 立即执行 / 新增自定义计划）。"""
 
     permission_classes = [IsAuthenticated, RbacPermission]
-    rbac_permissions = {"list": "monitor:task:manage", "toggle": "monitor:task:manage", "run": "monitor:task:manage"}
+    rbac_permissions = {"list": "monitor:task:manage", "toggle": "monitor:task:manage", "run": "monitor:task:manage",
+                        "run_by_task": "monitor:task:manage", "create": "monitor:task:manage", "destroy": "monitor:task:manage"}
 
     def list(self, request):
         data = []
@@ -83,12 +93,46 @@ class ScheduleViewSet(viewsets.ViewSet):
                 continue
             data.append({
                 "id": t.id, "name": t.name, "task": t.task, "enabled": t.enabled,
-                "cron": f"{cr.minute} {cr.hour} {cr.day_of_month} {cr.month_of_year} {cr.day_of_week}",
+                "cron": _cron_text(cr), "cronFields": {f: getattr(cr, f) for f in CRON_FIELDS},
+                "timezone": str(cr.timezone),
                 "description": t.description or "",
-                "lastRunAt": t.last_run_at.strftime("%Y-%m-%d %H:%M") if t.last_run_at else None,
+                "lastRunAt": lt(t.last_run_at).strftime("%Y-%m-%d %H:%M") if t.last_run_at else None,
+                "totalRunCount": t.total_run_count,
                 "queue": queue_of(t.task),
+                "builtin": t.name in BUILTIN_SCHEDULES,
             })
         return Response(ok(data))
+
+    def create(self, request):
+        """新增自定义计划：任务名须为已注册的 cscm.tasks.* 任务；Cron 五段。"""
+        body = request.data or {}
+        name = (body.get("name") or "").strip()
+        task = (body.get("task") or "").strip()
+        cron = (body.get("cron") or "").split()
+        if not name or not task or len(cron) != 5:
+            raise BizError(422, "SYS.PARAM_INVALID", "名称、任务与 Cron（五段）必填")
+        if not task.startswith("cscm.tasks."):
+            raise BizError(422, "SYS.PARAM_INVALID", "任务名须以 cscm.tasks. 开头")
+        if PeriodicTask.objects.filter(name=name).exists():
+            raise BizError(409, "SYS.DUPLICATE", "计划名称已存在")
+        try:
+            cr, _ = CrontabSchedule.objects.get_or_create(
+                minute=cron[0], hour=cron[1], day_of_week=cron[4], day_of_month=cron[2],
+                month_of_year=cron[3], timezone="Asia/Shanghai")
+        except Exception as exc:  # noqa: BLE001
+            raise BizError(422, "SYS.PARAM_INVALID", f"Cron 表达式非法：{exc}")
+        t = PeriodicTask.objects.create(name=name, task=task, crontab=cr, enabled=True,
+                                        description=body.get("description", ""))
+        return Response(ok({"id": t.id, "name": t.name, "cron": _cron_text(cr)}))
+
+    def destroy(self, request, pk=None):
+        t = PeriodicTask.objects.filter(id=pk).first()
+        if not t:
+            raise BizError(404, "SYS.NOT_FOUND", "定时任务不存在")
+        if t.name in BUILTIN_SCHEDULES:
+            raise BizError(403, "SCHEDULE.BUILTIN", "内置计划不可删除，可使用「停用」")
+        t.delete()
+        return Response(ok(None))
 
     @action(detail=True, methods=["post"])
     def toggle(self, request, pk=None):
@@ -98,6 +142,19 @@ class ScheduleViewSet(viewsets.ViewSet):
         t.enabled = not t.enabled
         t.save()
         return Response(ok({"id": t.id, "enabled": t.enabled}))
+
+    @action(detail=False, methods=["post"], url_path="run_by_task")
+    def run_by_task(self, request):
+        """按任务名立即执行（续期配置页「立即执行续期检查」等入口）。"""
+        from celery import current_app
+
+        task_name = (request.data or {}).get("task") or ""
+        t = PeriodicTask.objects.filter(task=task_name).first()
+        if not t or t.task.startswith("celery."):
+            raise BizError(404, "SYS.NOT_FOUND", "定时任务不存在")
+        queue = queue_of(t.task)
+        result = current_app.send_task(t.task, queue=queue)
+        return Response(ok({"dispatched": t.task, "celeryId": result.id, "queue": queue, "schedule": t.name}, "TASK.ACCEPTED"), status=202)
 
     @action(detail=True, methods=["post"])
     def run(self, request, pk=None):

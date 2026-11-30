@@ -10,6 +10,9 @@ from celery import current_app
 from django.db import transaction
 from django.utils import timezone
 
+from apps.common.response import lt
+
+
 from apps.cscm.errors import REDIS_UNAVAILABLE, TASK_ALREADY_RUNNING, err
 from apps.cscm.models import SslTask, TaskLog
 
@@ -88,20 +91,28 @@ def submit(task_type: str, name: str, *, params: dict | None = None, trigger: st
     return task
 
 
-def task_payload(t: SslTask, with_steps: bool = False, with_logs_after: int = -1) -> dict:
+def task_payload(t: SslTask, with_steps: bool = False, with_logs_after: int = -1, with_names: bool = False) -> dict:
     data = {
         "id": t.id, "taskNo": t.task_no, "taskType": t.task_type, "taskName": t.task_name,
         "taskStatus": t.task_status, "queue": t.queue, "triggerType": t.trigger_type,
         "triggeredByName": t.triggered_by_name, "retryCount": t.retry_count, "maxRetry": t.max_retry,
         "progress": t.progress, "currentStep": t.current_step,
-        "startTime": t.start_time.strftime("%Y-%m-%d %H:%M:%S") if t.start_time else None,
-        "endTime": t.end_time.strftime("%Y-%m-%d %H:%M:%S") if t.end_time else None,
+        "startTime": lt(t.start_time).strftime("%Y-%m-%d %H:%M:%S") if t.start_time else None,
+        "endTime": lt(t.end_time).strftime("%Y-%m-%d %H:%M:%S") if t.end_time else None,
         "durationMs": t.duration_ms, "resultSummary": t.result_summary,
         "errorCode": t.error_code or None, "errorMessage": t.error_message or None,
         "certificateId": t.certificate_id, "serverId": t.server_id, "domainId": t.domain_id,
         "deploymentId": t.deployment_id,
-        "createTime": t.create_time.strftime("%Y-%m-%d %H:%M:%S"),
+        "createTime": lt(t.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
+    if with_names:  # 详情页展示关联对象名称
+        from apps.cscm.models import Certificate, Domain, Server
+
+        c = Certificate.all_objects.filter(id=t.certificate_id).first() if t.certificate_id else None
+        sv = Server.all_objects.filter(id=t.server_id).first() if t.server_id else None
+        dm = Domain.objects.filter(id=t.domain_id).first() if t.domain_id else None
+        data.update({"certificateName": c.certificate_name if c else None, "serverName": sv.server_name if sv else None,
+                     "domainName": dm.domain_name if dm else None})
     if with_steps:
         from apps.cscm.models import DeploymentStep  # 步骤展示复用部署步骤模型（阶段 3 接入）
         data["steps"] = []
@@ -109,7 +120,7 @@ def task_payload(t: SslTask, with_steps: bool = False, with_logs_after: int = -1
         logs = TaskLog.objects.filter(task_id=t.id, seq__gt=with_logs_after).order_by("seq")
         data["logs"] = [{
             "seq": l.seq, "level": l.level, "step": l.step, "message": l.message,
-            "logTime": l.log_time.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "logTime": lt(l.log_time).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
         } for l in logs]
     return data
 

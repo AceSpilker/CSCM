@@ -93,8 +93,9 @@ def issue(task: SslTask):
         from apps.system.models import Config
 
         acme_email = Config.objects.filter(key="cert.acme.email").first()
+        email = params.get("acmeEmail") or (acme_email.value if acme_email else "") or None
         cmd = build_issue_command(
-            domains=names, cert_name=names[0], email=(acme_email.value if acme_email else None) or None,
+            domains=names, cert_name=names[0], email=email,
             staging=(environment == "staging"), dns_plugin=plugin, ini_path=ini_path,
             propagation_seconds=provider.propagation_seconds or 60)
         log("执行 certbot：" + " ".join(cmd[:2]) + " …（参数已脱敏）")
@@ -122,15 +123,18 @@ def issue(task: SslTask):
                     if occupied:
                         raise err(*DOMAIN_TAKEN, data={"domain": name})
             now = timezone.now()
+            display = (params.get("certificateName") or "").strip() or f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）"
             cert = Certificate(
-                certificate_name=f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）",
+                certificate_name=display[:128],
                 lineage_name=names[0], primary_domain=meta["primary_domain"],
                 server_id=server.id, acme_environment=environment,
                 issuer=meta["issuer"], serial_number=meta["serial"],
                 fingerprint_sha256=meta["fingerprint"], key_type=meta["key_type"],
                 not_before=meta["not_before"], not_after=meta["not_after"],
                 status="ACTIVE", expiry_level="NORMAL",
-                acme_email=(acme_email.value if acme_email else ""),
+                acme_email=email or "",
+                auto_renew=params.get("autoRenew", True) is not False,
+                auto_deploy=params.get("autoDeploy", True) is not False,
             )
             cert.save()
             primary = meta["primary_domain"]

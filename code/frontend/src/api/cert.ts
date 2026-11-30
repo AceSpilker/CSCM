@@ -10,4 +10,7 @@ export const certApi = {
   archive: (id: number) => http.post(`/api/v1/certificates/${id}/archive/`, {}),
   renew: (id: number, force = false) => http.post(`/api/v1/certificates/${id}/renew/`, { force }),
   deploy: (id: number) => http.post(`/api/v1/certificates/${id}/deploy/`, {}),
+  check: (id: number) => http.post(`/api/v1/certificates/${id}/check/`, {}),
+  httpsCheck: (id: number) => http.post(`/api/v1/certificates/${id}/https_check/`, {}),
+  related: (id: number) => http.get(`/api/v1/certificates/${id}/related/`),
 }

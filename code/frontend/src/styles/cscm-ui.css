@@ -406,12 +406,14 @@ body.login-mode .page { padding: 0; grid-template-rows: minmax(0, 1fr); backgrou
 .legend-row b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .legend-row em { font-style: normal; color: var(--t3); font-size: 11.5px; text-align: right; }
 .bars { display: flex; align-items: flex-end; gap: 7px; height: 100%; min-height: 0; padding-top: 8px; }
-.bars-fill { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; overflow: hidden; }
-.bar-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 3px; cursor: pointer; position: relative; }
+.bars-fill { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; overflow: hidden; position: relative; }
+/* 绝对定位撑满容器，保证 .bar-stack 的百分比高度有确定基准 */
+.bars-fill > .bars { position: absolute; inset: 8px 0 0 0; height: auto; }
+.bar-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 3px; cursor: pointer; position: relative; }
 .bar-stack { width: 100%; max-width: 22px; display: flex; flex-direction: column-reverse; border-radius: 6px; overflow: hidden; transition: filter .15s; }
 .bar-col:hover .bar-stack { filter: brightness(1.08); }
 .bar-stack i { display: block; width: 100%; }
-.bar-col span { font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; }
+.bar-col span { font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-tip { position: absolute; bottom: calc(100% + 4px); background: #1b2240; color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 6px; white-space: nowrap; opacity: 0; pointer-events: none; transition: .15s; transform: translateY(2px); }
 .bar-col:hover .bar-tip { opacity: 1; transform: none; }
 .hbar { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; font-size: 12.5px; }
@@ -476,7 +478,7 @@ body.login-mode .page { padding: 0; grid-template-rows: minmax(0, 1fr); backgrou
 .tbl .r { text-align: right; } .tbl .c { text-align: center; }
 /* 列优先级：表格容器（列表区 / 标签页 / 弹窗 / 抽屉）变窄时按优先级隐藏次级列，
    避免出现横向滚动；主键列与操作列始终可见。断点以容器宽度为准，而非视口 */
-.list-scroll, .tab-scroll, .modal-body, .drawer-body { container-type: inline-size; }
+.list-scroll, .tab-scroll, .modal-body, .drawer-body, .scroll-area { container-type: inline-size; }
 @container (max-width: 1239px) { .tbl .col-xl { display: none; } }
 @container (max-width: 1079px) { .tbl .col-lg { display: none; } }
 @container (max-width: 1019px) { .tbl .col-md { display: none; } }
@@ -498,7 +500,7 @@ body.login-mode .page { padding: 0; grid-template-rows: minmax(0, 1fr); backgrou
 .pg.dis { opacity: .4; pointer-events: none; }
 
 /* ---------- 11. 列表 / 时间线 / 步骤 ---------- */
-.list { display: grid; }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .li { display: flex; align-items: flex-start; gap: 11px; padding: 11px 18px; border-bottom: 1px solid #f0f3f8; cursor: pointer; transition: background .12s; }
 .li:hover { background: #f8faff; }
 .li:last-child { border-bottom: 0; }
@@ -801,8 +803,13 @@ body.login-mode .page { padding: 0; grid-template-rows: minmax(0, 1fr); backgrou
   .hero-metrics { display: none; }
 }
 @media (max-width: 1100px) {
-  .lay-21, .lay-12, .lay-31, .lay-2, .lay-nav, .detail-grid, .detail-grid.wide, .g-21, .g-12, .g-31, .g-3 { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
-  .dash-charts, .dash-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+  .lay-21, .lay-12, .lay-31, .lay-2, .lay-nav, .detail-grid, .detail-grid.wide, .g-21, .g-12, .g-31, .g-3, .g-16, .g-2 { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+  .dash-charts, .dash-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(300px, max-content); }
+  /* 固定行比例的页面（仪表盘 / 到期监控 / 角色 / 通知）折叠后改为内容自高（max-content，不受容器高度压缩）+ 主体内部滚动，卡片保持可用高度 */
+  .lay-dash, .lay-3flex, .lay-auto-1fr, .lay-1fr-auto { grid-template-rows: none; grid-auto-rows: max-content; overflow: auto; align-content: start; }
+  .lay-3flex .card { min-height: 300px; }
+  .lay-auto-1fr > .card { min-height: 360px; }
+  .lay-1fr-auto > .card { min-height: 240px; }
   .row-cards-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .login { grid-template-columns: minmax(0, 1fr); } .login-brand { display: none; }

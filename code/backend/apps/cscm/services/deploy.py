@@ -11,6 +11,7 @@ import time
 
 from django.utils import timezone
 
+
 from apps.common.exceptions import BizError
 from apps.cscm.models import Certificate, Deployment, DeploymentStep, Server, SslTask
 from apps.cscm.services.ssh import _connect
@@ -393,7 +394,7 @@ def health_check(host: str, domain: str, expected_fingerprint: str, connectivity
                 status_line = tls.recv(64).decode("utf-8", "replace").splitlines()[0] if connectivity_only else ""
                 code = int(status_line.split()[1]) if status_line and len(status_line.split()) > 1 else 0
                 if connectivity_only:
-                    return (200 <= code < 500 or code == 0), f"HTTP {status_line or '握手成功'}（仅连通性模式）"
+                    return (200 <= code < 500 or code == 0), f"{status_line or '握手成功'}（仅连通性模式）"
                 if fingerprint != "SHA256:" + expected_fingerprint:
                     return False, f"线上指纹不一致（线上 {fingerprint[:20]}…）"
                 if code >= 500:

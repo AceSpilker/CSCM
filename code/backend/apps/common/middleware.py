@@ -87,6 +87,15 @@ class OperationLogMiddleware:
             except Exception:  # noqa: BLE001 非 JSON 体（表单 / 文件）记空
                 params = ""
         user = getattr(request, "user", None)
+        # 统一响应 {code,msgCode}：业务失败时 HTTP 仍为 200，须读取响应体业务码才能正确审计结果
+        biz_code = ""
+        try:
+            if getattr(response, "content", None) and "application/json" in response.get("Content-Type", ""):
+                body = json.loads(response.content.decode("utf-8"))
+                if isinstance(body, dict) and body.get("code") not in (None, 0, "0"):
+                    biz_code = str(body.get("code"))
+        except Exception:  # noqa: BLE001 流式 / 非 JSON 响应忽略
+            biz_code = ""
         OperationLog.objects.create(
             user_id=getattr(user, "id", None) if user and user.is_authenticated else None,
             username=getattr(user, "username", "") if user and user.is_authenticated else "",
@@ -95,6 +104,7 @@ class OperationLogMiddleware:
             path=request.path,
             params=params,
             code=response.status_code,
+            biz_code=biz_code,
             ip=request.META.get("REMOTE_ADDR", ""),
             cost_ms=cost_ms,
             trace_id=get_trace_id(),

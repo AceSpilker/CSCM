@@ -8,9 +8,9 @@ from apps.common.crypto import load_master_keys
 from apps.common.exceptions import BizError, ParamInvalid
 from apps.common.models import fill_audit_user
 from apps.common.permissions import RbacPermission
-from apps.common.response import ok
+from apps.common.response import ok, lt
 from apps.cscm.models import NotificationChannel, NotificationLog
-from apps.cscm.services.notify import notify_channels
+from apps.cscm.services.notify import LEVEL_ORDER, notify_channels
 
 
 def channel_payload(c: NotificationChannel) -> dict:
@@ -18,10 +18,10 @@ def channel_payload(c: NotificationChannel) -> dict:
         "id": c.id, "channelName": c.channel_name, "channelType": c.channel_type,
         "recipientsMasked": c.recipients_masked or "—",
         "minLevel": c.min_level, "enabled": c.enabled,
-        "lastSentAt": c.last_sent_at.strftime("%Y-%m-%d %H:%M") if c.last_sent_at else None,
+        "lastSentAt": lt(c.last_sent_at).strftime("%Y-%m-%d %H:%M") if c.last_sent_at else None,
         "lastResult": c.last_result or None,
         "remark": c.remark,
-        "createTime": c.create_time.strftime("%Y-%m-%d %H:%M"),
+        "createTime": lt(c.create_time).strftime("%Y-%m-%d %H:%M"),
     }
 
 
@@ -30,16 +30,28 @@ class ChannelViewSet(viewsets.ViewSet):
     rbac_permissions = {
         "list": "notify:channel:manage", "create": "notify:channel:manage",
         "update": "notify:channel:manage", "destroy": "notify:channel:manage",
-        "test": "notify:channel:test",
+        "test": "notify:channel:test", "digest": "notify:channel:test",
     }
 
     def list(self, request):
         rows = [channel_payload(c) for c in NotificationChannel.objects.all().order_by("-id")]
         recent = NotificationLog.objects.order_by("-id")[:20]
-        recent_rows = [{"id": l.id, "channelId": l.channel_id, "subject": l.subject,
+        names = {c.id: c.channel_name for c in NotificationChannel.objects.all()}
+        types = {c.id: c.channel_type for c in NotificationChannel.objects.all()}
+        recent_rows = [{"id": l.id, "channelId": l.channel_id, "channelName": names.get(l.channel_id, f"渠道 #{l.channel_id}"),
+                        "channelType": types.get(l.channel_id, ""), "subject": l.subject,
                         "status": l.status, "error": l.error_message or None,
-                        "sentAt": l.sent_at.strftime("%Y-%m-%d %H:%M:%S")} for l in recent]
-        return Response(ok({"list": rows, "recentLogs": recent_rows}))
+                        "sentAt": lt(l.sent_at).strftime("%Y-%m-%d %H:%M:%S")} for l in recent]
+        # 告警路由规则：按 min_level 推导各级别会命中的渠道（docs/modules.html 通知配置）
+        enabled = [c for c in NotificationChannel.objects.filter(enabled=True)]
+        def hit(level):
+            return [c.channel_type for c in enabled if LEVEL_ORDER.get(level, 0) >= LEVEL_ORDER.get(c.min_level, 0)]
+        routing = [
+            {"level": "CRITICAL", "channels": hit("CRITICAL"), "silence": "同一对象 1 小时内合并"},
+            {"level": "WARN", "channels": hit("WARN"), "silence": "同一对象 4 小时内合并"},
+            {"level": "INFO", "channels": hit("INFO"), "silence": "仅站内，不推送"},
+        ]
+        return Response(ok({"list": rows, "recentLogs": recent_rows, "routing": routing}))
 
     def create(self, request):
         body = request.data or {}
@@ -68,6 +80,8 @@ class ChannelViewSet(viewsets.ViewSet):
         for f in ("channelName", "minLevel", "remark"):
             if f in body:
                 setattr(c, {"channelName": "channel_name", "minLevel": "min_level"}.get(f, f), body[f])
+        if body.get("recipients"):
+            c.recipients_masked = str(body["recipients"])[:250]
         if "enabled" in body:
             c.enabled = bool(body["enabled"])
         if body.get("config"):                       # 留空表示不修改
@@ -87,13 +101,26 @@ class ChannelViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"])
     def test(self, request, pk=None):
-        """测试发送（docs/modules：渠道测试发送）。"""
+        """测试发送（docs/modules：渠道测试发送）：失败同样写入通知记录并回传失败原因。"""
         c = NotificationChannel.objects.filter(pk=pk).first()
         if not c:
             raise BizError(404, "SYS.NOT_FOUND", "通知渠道不存在")
+        if not c.enabled:
+            NotificationLog.objects.create(channel_id=c.id, subject="CSCM 测试消息", status="FAILED",
+                                           error_message="渠道未启用", sent_at=_now())
+            c.last_sent_at, c.last_result = _now(), "FAILED"
+            c.save(update_fields=["last_sent_at", "last_result", "update_time"])
+            raise BizError(422, "NOTIFY.CHANNEL_DISABLED", "请先启用该渠道并完成配置")
         from apps.cscm.services.notify import send_to_channel
 
-        detail = send_to_channel(c, "CSCM 测试消息", "这是一条渠道测试消息，收到即表示配置有效。")
+        try:
+            detail = send_to_channel(c, "CSCM 测试消息", "这是一条渠道测试消息，收到即表示配置有效。")
+        except Exception as exc:  # noqa: BLE001 单渠道失败需落库并提示原因
+            NotificationLog.objects.create(channel_id=c.id, subject="CSCM 测试消息", status="FAILED",
+                                           error_message=str(exc)[:400], sent_at=_now())
+            c.last_sent_at, c.last_result = _now(), "FAILED"
+            c.save(update_fields=["last_sent_at", "last_result", "update_time"])
+            raise BizError(422, "NOTIFY.SEND_FAILED", f"发送失败：{str(exc)[:160]}") from exc
         c.last_sent_at = _now()
         c.last_result = "SUCCESS"
         c.save(update_fields=["last_sent_at", "last_result", "update_time"])
@@ -101,6 +128,22 @@ class ChannelViewSet(viewsets.ViewSet):
                                        status="SUCCESS", error_message=detail, sent_at=_now())
         return Response(ok({"status": "SUCCESS", "detail": detail}, "NOTIFY.TEST_SENT"))
 
+    @action(detail=False, methods=["post"], url_path="digest")
+    def digest(self, request):
+        """发送每日告警汇总：聚合未处理告警后提交 NOTIFICATION 异步任务（按级别路由到已启用渠道）。"""
+        from apps.cscm.models import Alert
+        from apps.cscm.tasks.framework import submit
+
+        open_alerts = Alert.objects.filter(status="OPEN")
+        total = open_alerts.count()
+        by_level = {lv: open_alerts.filter(level=lv).count() for lv in ("CRITICAL", "WARN", "INFO")}
+        lines = [f"未处理告警 {total} 条：严重 {by_level['CRITICAL']} · 警告 {by_level['WARN']} · 提示 {by_level['INFO']}"]
+        for a in open_alerts.order_by("-level", "-id")[:10]:
+            lines.append(f"[{a.level}] {a.title}")
+        subject = f"每日告警汇总（{total} 条未处理）"
+        t = submit("NOTIFICATION", "每日告警汇总", params={"level": "INFO", "subject": subject, "body": "\n".join(lines)},
+                   trigger="manual", user=request.user)
+        return Response(ok({"taskId": t.id, "taskNo": t.task_no, "openAlerts": total}))
 
 def _now():
     from django.utils import timezone

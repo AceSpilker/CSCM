@@ -16,16 +16,16 @@ from django_celery_beat.models import CrontabSchedule, PeriodicTask
 from apps.cscm.models import SslTask
 from apps.system.models import Config, Menu, Role, User, UserRole
 
-# 图标用 Element Plus 图标名（前端动态菜单直接渲染 EP 图标组件）
+# 图标用原型线性图标名（frontend/src/assets/icons.svg 雪碧图，与 prototype P.MENU 一一对应）
 ICON = {
-    "dashboard": "Odometer", "resource": "Monitor", "server": "Cpu", "domain": "Link",
-    "provider": "Connection", "cert": "Postcard", "cert-list": "Tickets", "apply": "EditPen",
-    "deploy": "Promotion", "ops": "Operation", "task": "List", "renew": "RefreshRight",
-    "schedule": "Timer", "monitor": "DataLine", "expiry": "AlarmClock", "server-mon": "Odometer",
-    "https": "CircleCheck", "alert": "Bell", "log": "Document", "op-log": "Memo",
-    "login-log": "Key", "task-log": "Tickets", "deploy-log": "DocumentChecked",
-    "system": "Setting", "user": "User", "role": "Avatar", "menu": "Grid", "config": "Tools",
-    "notify": "ChatDotRound",
+    "dashboard": "dashboard", "resource": "server", "server": "server", "domain": "globe",
+    "provider": "cloud", "cert": "shield", "cert-list": "shield", "apply": "award",
+    "deploy": "layers", "ops": "list-checks", "task": "list-checks", "renew": "refresh",
+    "schedule": "calendar", "failed": "alert-triangle", "monitor": "activity", "expiry": "clock",
+    "server-mon": "activity", "https": "gauge", "alert": "bell", "log": "file-text",
+    "op-log": "file-text", "login-log": "key", "task-log": "terminal", "deploy-log": "layers",
+    "system": "settings", "user": "users", "role": "id-card", "menu": "sitemap", "config": "settings",
+    "notify": "message",
 }
 
 
@@ -53,6 +53,15 @@ class Command(BaseCommand):
             if not created and obj.title != title:
                 obj.title = title
                 obj.save(update_fields=["title"])
+            if not created and (obj.path != path or obj.visible != visible or obj.order_num != order
+                                or obj.parent_id != (parent.id if parent else None)):
+                # 种子结构变更（失败任务改为可见、通知配置归入系统管理）同步到已有库
+                obj.path, obj.visible, obj.parent_id, obj.order_num = path, visible, (parent.id if parent else None), order
+                obj.save(update_fields=["path", "visible", "parent", "order_num"])
+            if not created and obj.icon != ICON.get(icon, icon) and obj.icon[:1].isupper():
+                # 早期种子写的是 Element Plus 图标名（PascalCase），一次性迁移为原型图标名
+                obj.icon = ICON.get(icon, icon)
+                obj.save(update_fields=["icon"])
             return obj
 
         def page(parent, name, title, icon, path, component, permission="", visible=True, order=1):
@@ -110,8 +119,9 @@ class Command(BaseCommand):
         button(m_task, "TaskCancel", "取消", "ops:task:cancel", order=2)
         page(m_ops, "TaskDetail", "任务详情", "task", "tasks/:id", "ops/tasks/detail/index",
              "ops:task:view", visible=False, order=2)
-        page(m_ops, "OpsFailedTask", "失败任务", "task", "tasks/failed", "ops/tasks/index",
-             "ops:task:view", visible=False, order=3)
+        # docs/modules.html 路由表：/ops/tasks?status=FAILED（列表预置筛选）；菜单可见并带未解决数徽标
+        page(m_ops, "OpsFailedTask", "失败任务", "failed", "tasks/failed", "ops/tasks/index",
+             "ops:task:view", order=6)
         page(m_ops, "Renewal", "自动续期配置", "renew", "renewal", "ops/renewal/index",
              "monitor:task:manage", order=4)
         page(m_ops, "Schedule", "定时任务", "schedule", "schedules", "ops/schedules/index",
@@ -136,8 +146,9 @@ class Command(BaseCommand):
              "log:operation:view", order=1)
         page(m_log, "LoginLog", "登录日志", "login-log", "login", "log/login/index",
              "log:operation:view", order=2)
-        page(m_log, "TaskLog", "任务执行日志", "task-log", "tasks", "log/tasks/index",
-             "log:task:view", order=3)
+        m_tasklog = page(m_log, "TaskLog", "任务执行日志", "task-log", "tasks", "log/tasks/index",
+                        "log:task:view", order=3)
+        button(m_tasklog, "LogTaskClean", "清理日志", "log:task:clean")
         page(m_log, "LogDeployment", "部署日志", "deploy-log", "deployments", "log/deployments/index",
              "log:deployment:view", order=4)
 
@@ -156,40 +167,43 @@ class Command(BaseCommand):
                                                 "resetPwd": "重置密码"}[act], f"system:{res.lower()}:{act}", order=idx + 1)
 
         # 通知配置（/notify/channel，docs/modules.html 路由表）
-        m_notify = page(None, "NotifyChannel", "通知配置", "notify", "/notify/channel",
-                        "notify/channel/index", "notify:channel:manage", order=70)
+        # 通知配置：菜单归入「系统管理」分组（docs 路由 /notify/channel 保持不变）
+        m_notify = page(m_sys, "NotifyChannel", "通知配置", "notify", "/notify/channel",
+                        "notify/channel/index", "notify:channel:manage", order=50)
         button(m_notify, "NotifyChannelTest", "测试发送", "notify:channel:test")
 
         # --------------------------------------------------------------- 授权
-        all_menus = list(Menu.all_objects.all())
-        for m in all_menus:
-            m.roles.add(roles["super_admin"])
-
-        PAGES = ["Dashboard", "UserCenter", "Server", "ServerDetail", "Domain", "DnsProvider",
-                 "Certificate", "CertificateApply", "CertificateDetail", "Deployment",
-                 "Task", "TaskDetail", "OpsFailedTask", "Renewal", "Schedule",
-                 "MonitorExpiry", "MonitorServers", "MonitorHttps", "MonitorAlert",
-                 "OperationLog", "LoginLog", "TaskLog", "LogDeployment",
-                 "SystemUser", "SystemRole", "SystemMenu", "SystemConfig", "NotifyChannel"]
+        # 页面即权限：菜单节点的 permission 即该页的访问权限串，因此「只读角色」绝不能勾选带写权限的页面
+        # （证书申请 = cert:certificate:issue、续期 / 定时 = monitor:task:manage、系统管理 = system:*:list）。
+        VIEW_PAGES = ["Dashboard", "UserCenter", "Server", "ServerDetail", "Domain", "DnsProvider", "Certificate",
+                      "CertificateDetail", "Deployment", "Task", "TaskDetail", "OpsFailedTask",
+                      "MonitorExpiry", "MonitorServers", "MonitorHttps", "MonitorAlert",
+                      "OperationLog", "LoginLog", "TaskLog", "LogDeployment"]
+        SYS_PAGES = ["CertificateApply", "Renewal", "Schedule", "SystemUser", "SystemRole", "SystemMenu", "SystemConfig", "NotifyChannel"]
+        ROLE_PAGES = {
+            "sys_admin": VIEW_PAGES + SYS_PAGES,
+            "cert_admin": VIEW_PAGES + ["CertificateApply"],
+            "ops": VIEW_PAGES + ["Renewal", "Schedule"],
+            "viewer": VIEW_PAGES,
+        }
         DIRS = ["Resource", "Cert", "Ops", "CscmMonitor", "CscmLog", "System"]
-        for code in ("sys_admin", "cert_admin", "ops", "viewer"):
-            for name in PAGES + DIRS:
-                m = Menu.all_objects.filter(name=name).first()
-                if m:
-                    m.roles.add(roles[code])
-        # 按钮级授权（角色矩阵，docs/modules.html 权限管理）
+        by_name = {m.name: m for m in Menu.all_objects.all()}
+        roles["super_admin"].menus.set(Menu.all_objects.values_list("id", flat=True))
+        for code, pages in ROLE_PAGES.items():
+            roles[code].menus.set([by_name[n].id for n in pages + DIRS if n in by_name])
+        # 按钮级授权（角色矩阵，docs/modules.html 权限管理）；同样按同步方式写入，重复执行结果一致
         def grant(code, *names):
-            for name in names:
-                m = Menu.all_objects.filter(name=name).first()
-                if m:
-                    m.roles.add(roles[code])
+            role = roles[code]
+            ids = set(role.menus.values_list("id", flat=True))
+            ids.update(by_name[n].id for n in names if n in by_name)
+            role.menus.set(ids)
 
         for act in ("Create", "Update", "Delete", "Test", "Check"):
             grant("ops", f"Server{act}", f"Domain{act}")
         grant("ops", "DeploymentRollback", "DeploymentLog", "TaskRetry", "TaskCancel")
         for act in ("Create", "Update", "Delete", "Test", "Rotate"):
             grant("sys_admin", f"DnsProvider{act}")
-        grant("sys_admin", "NotifyChannelTest")
+        grant("sys_admin", "NotifyChannelTest", "LogTaskClean")
         for res in ("User", "Role", "Menu", "Config"):
             for act in ("Create", "Update", "Delete", "ResetPwd"):
                 grant("sys_admin", f"System{res}{act}")

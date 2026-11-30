@@ -5,6 +5,7 @@ export const taskApi = {
   detail: (id: number, logsAfter = -1) => http.get(`/api/v1/tasks/${id}/`, { params: { logs_after: logsAfter } }),
   retry: (id: number) => http.post(`/api/v1/tasks/${id}/retry/`, {}),
   cancel: (id: number) => http.post(`/api/v1/tasks/${id}/cancel/`, {}),
+  retryAll: () => http.post('/api/v1/tasks/retry_all/', {}),
 }
 
 export const deploymentApi = {

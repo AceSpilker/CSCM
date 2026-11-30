@@ -2,14 +2,23 @@
 
 全部继承 BaseModel（六基础字段，id 自增主键 + del_flag 逻辑删除 + 审计四字段）。
 """
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 
-from apps.common.models import BaseModel
+from apps.common.models import BaseModel, SoftDeleteManager
+
+
+class UserSoftDeleteManager(UserManager, SoftDeleteManager):
+    """AbstractUser 自带 objects = UserManager，会覆盖 BaseModel 的软删除管理器，导致已删用户仍出现在列表且可登录。
+    按 MRO 组合：create_user / create_superuser 沿用 UserManager，get_queryset 过滤 del_flag。"""
+
+    pass
 
 
 class User(AbstractUser, BaseModel):
     """sys_user：登录账号。status=False 停用；is_superuser 超级管理员。"""
+
+    objects = UserSoftDeleteManager()
 
     nickname = models.CharField(max_length=64, blank=True, default="", verbose_name="昵称")
     avatar = models.CharField(max_length=512, blank=True, default="", verbose_name="头像")
@@ -121,6 +130,7 @@ class OperationLog(BaseModel):
     path = models.CharField(max_length=255, verbose_name="路径")
     params = models.TextField(blank=True, default="", verbose_name="脱敏参数")
     code = models.IntegerField(default=0, verbose_name="HTTP 状态")
+    biz_code = models.CharField(max_length=32, blank=True, default="", verbose_name="业务码（统一响应 code；0 / 空为成功）")
     ip = models.CharField(max_length=64, blank=True, default="", verbose_name="来源 IP")
     cost_ms = models.IntegerField(default=0, verbose_name="耗时（毫秒）")
     trace_id = models.CharField(max_length=64, blank=True, default="", verbose_name="链路 ID")

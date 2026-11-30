@@ -15,6 +15,8 @@ export const router = createRouter({
       children: [
         { path: '', redirect: '/dashboard' },
         { path: 'user-center', name: 'UserCenter', component: () => import('@/views/user-center/index.vue'), meta: { title: '个人中心' } },
+        // 未注册的地址（无权限菜单 / 地址错误）→ 友好提示页，避免空白
+        { path: ':pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/notfound/index.vue'), meta: { title: '页面不存在' } },
       ],
     },
   ],

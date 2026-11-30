@@ -7,6 +7,8 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
+from apps.common.response import lt
+
 from apps.cscm.errors import DOMAIN_IN_USE, PROVIDER_IN_USE, SERVER_IN_USE, err
 from apps.cscm.models import Certificate, CertificateDomain, Deployment, Domain, DnsProvider, SshCredential, Server
 from apps.common.models import fill_audit_user
@@ -40,7 +42,7 @@ def server_delete(server: Server, user_id=None):
         server.mark_deleted(user_id)
 
 
-def server_payload(s: Server) -> dict:
+def server_payload(s: Server, counts: dict | None = None) -> dict:
     return {
         "id": s.id, "serverName": s.server_name, "host": s.host, "sshPort": s.ssh_port,
         "sshUsername": s.ssh_username, "credentialId": s.credential_id,
@@ -49,12 +51,12 @@ def server_payload(s: Server) -> dict:
         "sshStatus": s.ssh_status, "nginxStatus": s.nginx_status, "nginxVersion": s.nginx_version,
         "sshLatencyMs": s.ssh_latency_ms,
         "diskUsedGb": s.disk_used_gb, "diskTotalGb": s.disk_total_gb,
-        "dirPermStatus": s.dir_perm_status, "lastCheckTime": s.last_check_time.strftime("%Y-%m-%d %H:%M:%S") if s.last_check_time else None,
+        "dirPermStatus": s.dir_perm_status, "lastCheckTime": lt(s.last_check_time).strftime("%Y-%m-%d %H:%M:%S") if s.last_check_time else None,
         "remark": s.remark,
         "hostKeyFingerprint": s.host_key_fingerprint, "hostKeyType": s.host_key_type,
-        "domainCount": Domain.objects.filter(server_id=s.id).count(),
-        "certCount": Certificate.objects.filter(server_id=s.id).exclude(status="ARCHIVED").count(),
-        "createTime": s.create_time.strftime("%Y-%m-%d %H:%M:%S"),
+        "domainCount": counts["domain"][s.id] if counts else Domain.objects.filter(server_id=s.id).count(),
+        "certCount": counts["cert"][s.id] if counts else Certificate.objects.filter(server_id=s.id).exclude(status="ARCHIVED").count(),
+        "createTime": lt(s.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
@@ -67,9 +69,9 @@ def credential_payload(c: SshCredential) -> dict:
         "privateKeyMasked": "****" + c.public_key_fingerprint[-4:],
         "hasPassphrase": bool(c.passphrase_ciphertext),
         "keyVersion": c.private_key_version,
-        "lastUsedTime": c.last_used_time.strftime("%Y-%m-%d %H:%M:%S") if c.last_used_time else None,
+        "lastUsedTime": lt(c.last_used_time).strftime("%Y-%m-%d %H:%M:%S") if c.last_used_time else None,
         "serverCount": Server.objects.filter(credential_id=c.id, del_flag=False).count(),
-        "remark": c.remark, "createTime": c.create_time.strftime("%Y-%m-%d %H:%M:%S"),
+        "remark": c.remark, "createTime": lt(c.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
@@ -94,19 +96,30 @@ def domain_delete(domain: Domain, user_id=None):
         domain.mark_deleted(user_id)
 
 
-def domain_payload(d: Domain) -> dict:
-    cid = CertificateDomain.objects.filter(domain_id=d.id).values_list("certificate_id", flat=True).first()
-    cert = Certificate.objects.filter(id=cid).first() if cid else None
+def domain_payload(d: Domain, server=None, provider=None, cert=None) -> dict:
+    """域名（列表批量传入 server / provider / cert，避免逐行查询）。"""
+    if cert is None and not getattr(d, "_cert_loaded", False):
+        cid = CertificateDomain.objects.filter(domain_id=d.id).values_list("certificate_id", flat=True).first()
+        cert = Certificate.objects.filter(id=cid).first() if cid else None
+    if server is None and d.server_id:
+        server = Server.all_objects.filter(id=d.server_id).first()
+    if provider is None and d.dns_provider_id:
+        provider = DnsProvider.all_objects.filter(id=d.dns_provider_id).first()
     return {
         "id": d.id, "domainName": d.domain_name, "serverId": d.server_id,
-        "dnsProviderId": d.dns_provider_id, "validationType": d.validation_type,
-        "recordType": d.record_type, "recordValue": d.record_value,
-        "dnsCheckStatus": d.dns_check_status,
-        "lastDnsCheckTime": d.last_dns_check_time.strftime("%Y-%m-%d %H:%M:%S") if d.last_dns_check_time else None,
+        "serverName": server.server_name if server else "—",
+        "serverHost": f"{server.host}:{server.ssh_port}" if server else "—",
+        "dnsProviderId": d.dns_provider_id,
+        "providerName": provider.provider_name if provider else "—",
+        "providerType": provider.provider_type if provider else "",
+        "validationType": d.validation_type,
+        "recordType": d.record_type or "A", "recordValue": d.record_value or "—",
+        "dnsCheckStatus": d.dns_check_status or "UNKNOWN",
+        "lastDnsCheckTime": lt(d.last_dns_check_time).strftime("%Y-%m-%d %H:%M:%S") if d.last_dns_check_time else None,
         "status": d.status, "remark": d.remark,
         "certId": cert.id if cert else None, "certName": cert.certificate_name if cert else None,
-        "certLevel": cert.expiry_level if cert else None,
-        "createTime": d.create_time.strftime("%Y-%m-%d %H:%M:%S"),
+        "certLevel": (cert.expiry_level or "PENDING") if cert else None,
+        "createTime": lt(d.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
@@ -119,19 +132,20 @@ def provider_delete(p: DnsProvider, user_id=None):
         p.mark_deleted(user_id)
 
 
-def provider_payload(p: DnsProvider) -> dict:
+def provider_payload(p: DnsProvider, domain_count: int | None = None) -> dict:
     return {
+        "domainCount": domain_count if domain_count is not None else Domain.objects.filter(dns_provider_id=p.id).count(),
         "id": p.id, "providerName": p.provider_name, "providerType": p.provider_type,
         "strategy": p.strategy, "certbotPlugin": p.certbot_plugin, "zoneName": p.zone_name,
         "authType": p.auth_type, "credentialStatus": p.credential_status,
         "credentialMasked": "****" + (p.credential_ciphertext[-4:] if p.credential_ciphertext else ""),
-        "credentialExpiresAt": p.credential_expires_at.strftime("%Y-%m-%d") if p.credential_expires_at else None,
-        "credentialRotatedAt": p.credential_rotated_at.strftime("%Y-%m-%d %H:%M:%S") if p.credential_rotated_at else None,
+        "credentialVersion": p.credential_version or "v1",
+        "credentialExpiresAt": lt(p.credential_expires_at).strftime("%Y-%m-%d") if p.credential_expires_at else None,
+        "credentialRotatedAt": lt(p.credential_rotated_at).strftime("%Y-%m-%d %H:%M:%S") if p.credential_rotated_at else None,
         "propagationSeconds": p.propagation_seconds, "apiBaseUrl": p.api_base_url,
         "status": p.status, "remark": p.remark,
-        "domainCount": Domain.objects.filter(dns_provider_id=p.id).count(),
-        "lastCheckTime": p.last_check_time.strftime("%Y-%m-%d %H:%M:%S") if p.last_check_time else None,
-        "createTime": p.create_time.strftime("%Y-%m-%d %H:%M:%S"),
+        "lastCheckTime": lt(p.last_check_time).strftime("%Y-%m-%d %H:%M:%S") if p.last_check_time else None,
+        "createTime": lt(p.create_time).strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 

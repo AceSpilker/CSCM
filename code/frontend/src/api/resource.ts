@@ -8,6 +8,10 @@ export const serverApi = {
   remove: (id: number) => http.delete(`/api/v1/servers/${id}/`),
   test: (id: number) => http.post(`/api/v1/servers/${id}/test/`, {}),
   check: (id: number) => http.post(`/api/v1/servers/${id}/check/`, {}),
+  nginxCheck: (id: number) => http.post(`/api/v1/servers/${id}/nginx_check/`, {}),
+  toggle: (id: number) => http.post(`/api/v1/servers/${id}/toggle/`, {}),
+  related: (id: number) => http.get(`/api/v1/servers/${id}/related/`),
+  fetchHostKey: (host: string, sshPort: number) => http.post('/api/v1/servers/fetch_host_key/', { host, sshPort }),
 }
 
 export const credentialApi = {

@@ -1,36 +1,38 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, onMounted, reactive, ref } from 'vue'
 import PageShell from '@/components/PageShell.vue'
-import { fmtTime } from '@/api/request'
+import CardShell from '@/components/CardShell.vue'
+import Modal from '@/components/ui/Modal.vue'
+import StepProgress from '@/components/StepProgress.vue'
+import { toast, confirm, taskToast } from '@/components/ui/feedback'
+import { M } from '@/components/ui/status'
 import { notifyApi } from '@/api/notify'
 
 const list = ref<any[]>([])
 const recentLogs = ref<any[]>([])
+const routing = ref<any[]>([])
 
-const TYPE_LABEL: Record<string, string> = {
-  EMAIL: '邮件 SMTP', WECOM: '企业微信', DINGTALK: '钉钉', TELEGRAM: 'Telegram', INAPP: '站内通知',
+/** 渠道类型元信息（原型 CH_META）：图标 / 名称 / 品牌色 */
+const CH_META: Record<string, [string, string, string]> = {
+  EMAIL: ['mail', 'SMTP 邮件', '#3d63f5'], WECOM: ['message', '企业微信机器人', '#12b76a'], DINGTALK: ['message', '钉钉机器人', '#0ea5e9'],
+  TELEGRAM: ['send', 'Telegram Bot', '#8b5cf6'], INAPP: ['bell', '站内通知', '#f5a524'],
 }
+const chName = (t: string) => CH_META[t]?.[1] || t
 
 async function load() {
   const data: any = await notifyApi.channels()
   list.value = data.list
   recentLogs.value = data.recentLogs || []
+  routing.value = data.routing || []
 }
 
-const dlg = reactive({
-  visible: false, id: 0, channelName: '', channelType: 'WECOM', minLevel: 'INFO',
-  configJson: '', recipients: '', enabled: true, remark: '',
-})
-
+const dlg = reactive({ visible: false, saving: false, id: 0, channelName: '', channelType: 'WECOM', minLevel: 'INFO', configJson: '', recipients: '', remark: '' })
 function openCreate() {
-  Object.assign(dlg, { visible: true, id: 0, channelName: '', channelType: 'WECOM', minLevel: 'INFO',
-    configJson: '', recipients: '', enabled: true, remark: '' })
+  Object.assign(dlg, { visible: true, id: 0, channelName: '', channelType: 'WECOM', minLevel: 'INFO', configJson: configExample('WECOM'), recipients: '', remark: '' })
 }
-
 function configExample(type: string): string {
   const examples: Record<string, string> = {
-    EMAIL: '{"host":"smtp.example.com","port":465,"username":"cscm@example.com","password":"***","from":"CSCM <cscm@example.com>","recipients":["ops@example.com"]}',
+    EMAIL: '{"host":"smtp.example.com","port":465,"username":"cscm@example.com","password":"***","from":"CSCM <cscm@example.com>"}',
     WECOM: '{"webhook":"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"}',
     DINGTALK: '{"webhook":"https://oapi.dingtalk.com/robot/send?access_token=xxx"}',
     TELEGRAM: '{"botToken":"123:ABC","chatId":"-100123"}',
@@ -38,160 +40,170 @@ function configExample(type: string): string {
   }
   return examples[type] || '{}'
 }
-
-function onTypeChange() {
-  dlg.configJson = dlg.channelType === 'INAPP' ? '{}' : configExample(dlg.channelType)
-}
-
 function openEdit(row: any) {
-  Object.assign(dlg, { visible: true, id: row.id, channelName: row.channelName, channelType: row.channelType,
-    minLevel: row.minLevel, configJson: '', recipients: row.recipientsMasked, enabled: row.enabled, remark: row.remark })
+  Object.assign(dlg, { visible: true, id: row.id, channelName: row.channelName, channelType: row.channelType, minLevel: row.minLevel,
+    configJson: '', recipients: row.recipientsMasked === '—' ? '' : row.recipientsMasked, remark: row.remark || '' })
 }
-
+const CONFIG_OK = computed(() => {
+  if (dlg.channelType === 'INAPP' || !dlg.configJson.trim()) return true
+  try { JSON.parse(dlg.configJson); return true } catch { return false }
+})
 async function save() {
-  if (!dlg.channelName) return ElMessage.warning('名称必填')
-  if (!dlg.id && dlg.channelType !== 'INAPP' && !dlg.configJson) return ElMessage.warning('配置必填（JSON）')
+  if (!dlg.channelName.trim()) return toast.warn('请填写渠道名称')
+  if (!dlg.id && dlg.channelType !== 'INAPP' && !dlg.configJson.trim()) return toast.warn('请填写渠道配置（JSON）')
+  if (!CONFIG_OK.value) return toast.warn('配置须为合法 JSON')
   let config: Record<string, unknown> | undefined
-  if (dlg.configJson) {
-    try {
-      config = JSON.parse(dlg.configJson)
-    } catch {
-      return ElMessage.warning('配置须为合法 JSON')
-    }
+  if (dlg.configJson.trim()) config = JSON.parse(dlg.configJson)
+  const payload = { channelName: dlg.channelName.trim(), channelType: dlg.channelType, minLevel: dlg.minLevel, remark: dlg.remark, config,
+    recipients: dlg.recipients || dlg.channelName, enabled: true }
+  dlg.saving = true
+  try {
+    if (dlg.id) await notifyApi.updateChannel(dlg.id, payload)
+    else await notifyApi.createChannel(payload)
+    dlg.visible = false
+    toast.success(dlg.id ? '渠道已更新' : '渠道已创建', dlg.channelName)
+    await load()
+  } finally {
+    dlg.saving = false
   }
-  const payload = { channelName: dlg.channelName, channelType: dlg.channelType, minLevel: dlg.minLevel,
-                    enabled: dlg.enabled, remark: dlg.remark, config,
-                    recipients: dlg.recipients || dlg.channelName }
-  if (dlg.id) await notifyApi.updateChannel(dlg.id, payload)
-  else await notifyApi.createChannel(payload)
-  ElMessage.success('已保存（配置 AES-GCM 加密，仅回显脱敏摘要）')
-  dlg.visible = false
+}
+async function toggle(row: any) {
+  await notifyApi.toggleChannel(row.id, !row.enabled)
+  toast.success('渠道状态已更新', `${row.channelName} · ${row.enabled ? '已停用' : '已启用'}`)
   await load()
 }
-
-async function test(row: any) {
-  const data: any = await notifyApi.testChannel(row.id)
-  ElMessage.success(`测试发送成功：${data.detail}`)
-  await load()
-}
-
 async function remove(row: any) {
-  await ElMessageBox.confirm(`删除通知渠道「${row.channelName}」？`, '删除渠道', { type: 'warning' })
+  const ok = await confirm({ title: '删除通知渠道', danger: true, okText: '确认删除', icon: 'trash', text: `删除「${row.channelName}」？告警将不再通过该渠道推送，历史记录保留。` })
+  if (!ok) return
   await notifyApi.removeChannel(row.id)
-  ElMessage.success('已删除（逻辑删除）')
+  toast.success('渠道已删除', row.channelName)
   await load()
 }
 
-const levelPill = (l: string) => ({ INFO: 'pill-blue', WARN: 'pill-amber', CRITICAL: 'pill-red' } as Record<string, string>)[l] || 'pill-gray'
-const logResultPill = (s: string) => (s === 'SUCCESS' ? 'pill-green' : 'pill-red')
+/* 发送测试：分步进度（原型 P.simulate） */
+const prog = reactive({ visible: false, status: 'running' as 'running' | 'done' | 'fail', failAt: 0, sub: '', steps: [] as string[], doneText: '', failText: '' })
+async function sendTest(row: any) {
+  const to = (row.recipientsMasked || '').split(/[，,]/)[0].slice(0, 22)
+  Object.assign(prog, { visible: true, status: 'running', failAt: 0, sub: row.channelName,
+    steps: ['渲染测试消息', row.enabled ? `发送到 ${chName(row.channelType)}${to && to !== '—' ? ' · ' + to : ''}` : '发送到渠道', '确认送达'] })
+  await new Promise((r) => setTimeout(r, 900))
+  try {
+    if (!row.enabled) throw { body: { msg: '请先启用该渠道并完成配置' } }
+    const r: any = await notifyApi.testChannel(row.id)
+    prog.doneText = `测试消息已发送，请查收 · ${r.detail || ''}`
+    prog.status = 'done'
+  } catch (e: any) {
+    prog.status = 'fail'
+    prog.failAt = /未启用/.test(e?.body?.msg || '') ? 1 : 2
+    prog.failText = e?.body?.msg || e?.message || '发送失败'
+  } finally {
+    await load()
+  }
+}
+const logDlg = reactive({ visible: false, row: null as any })
+const logsOf = computed(() => recentLogs.value.filter((l) => l.channelId === logDlg.row?.id))
+async function digest() {
+  const r: any = await notifyApi.digest()
+  taskToast('每日告警汇总', r.taskNo)
+}
 
 onMounted(load)
 </script>
 
 <template>
-  <PageShell title="通知配置" desc="告警按「类型 + 对象」去重后路由到启用渠道；凭证 AES-GCM 加密，仅回显脱敏摘要">
+  <PageShell title="通知配置" desc="告警按级别路由到已启用的渠道；通知失败自动重试 3 次，站内通知始终可用" layout="lay-1fr-auto">
     <template #actions>
-      <button class="btn btn-primary" @click="openCreate"><el-icon :size="14"><Plus /></el-icon> 新增通知渠道</button>
+      <button v-if="$can('notify:channel:test')" class="btn" type="button" @click="digest"><CIcon name="file-text" />发送每日汇总</button>
+      <button v-if="$can('notify:channel:manage')" class="btn btn-primary" type="button" @click="openCreate"><CIcon name="plus" />新增渠道</button>
     </template>
-    <div class="pg-body" style="grid-template-rows: minmax(0, 1fr) auto">
+
+    <div class="scroll-area">
       <div class="prov-grid">
-        <div v-for="c in list" :key="c.id" class="card">
-          <div class="card-body">
-            <div style="display: flex; align-items: center; gap: 10px">
-              <div class="prov-logo">{{ c.channelType.slice(0, 2) }}</div>
-              <div style="min-width: 0">
-                <b>{{ c.channelName }}</b>
-                <div class="sub mono">{{ TYPE_LABEL[c.channelType] || c.channelType }}</div>
+        <div v-for="c in list" :key="c.id" class="prov" :style="{ '--pc': CH_META[c.channelType]?.[2] || '#596683' }">
+          <div class="prov-top">
+            <span class="prov-logo" :style="{ background: CH_META[c.channelType]?.[2] }"><CIcon :name="CH_META[c.channelType]?.[0] || 'bell'" /></span>
+            <div style="flex: 1; min-width: 0">
+              <div class="prov-name" style="display: flex; align-items: center; gap: 8px">{{ c.channelName }}
+                <span class="pill" :class="c.enabled ? 'pill-green' : 'pill-gray'"><span class="dot" />{{ c.enabled ? '已启用' : '已停用' }}</span>
               </div>
-              <div style="flex: 1" />
-              <span class="pill" :class="levelPill(c.minLevel)"><span class="dot" />≥ {{ c.minLevel }}</span>
-              <span class="pill" :class="c.enabled ? 'pill-green' : 'pill-gray'"><span class="dot" />{{ c.enabled ? '启用' : '停用' }}</span>
+              <div class="prov-meta"><span class="mono">{{ c.channelType }}</span><span>{{ chName(c.channelType) }}</span></div>
             </div>
-            <div class="prov-meta">
-              <div><span>接收人</span><b>{{ c.recipientsMasked }}</b></div>
-              <div><span>最近发送</span><b>{{ fmtTime(c.lastSentAt) }}</b></div>
-              <div><span>结果</span><b :style="{ color: c.lastResult === 'FAILED' ? 'var(--red-text)' : 'var(--t1)' }">{{ c.lastResult || '—' }}</b></div>
-              <div v-if="c.remark"><span>备注</span><b>{{ c.remark }}</b></div>
-            </div>
-            <div style="display: flex; gap: 8px; margin-top: 12px">
-              <el-button size="small" type="primary" plain @click="test(c)">测试发送</el-button>
-              <el-button size="small" @click="openEdit(c)">编辑</el-button>
-              <el-button size="small" type="danger" plain @click="remove(c)">删除</el-button>
-            </div>
+            <button v-if="$can('notify:channel:manage')" class="switch" :class="{ on: c.enabled }" type="button" :title="c.enabled ? '停用' : '启用'" @click="toggle(c)" />
+          </div>
+          <div class="prov-rows">
+            <div class="prov-row"><span>配置</span><b class="mono">{{ c.channelType === 'INAPP' ? '站内消息（无需配置）' : '••••••••（AES-GCM 加密存储）' }}</b></div>
+            <div class="prov-row"><span>接收人</span><b :class="{ mono: c.channelType !== 'INAPP' }">{{ c.recipientsMasked || '—' }}</b></div>
+            <div class="prov-row"><span>最低通知级别</span><b><span class="tag" :class="c.minLevel === 'CRITICAL' ? 'tag-rose' : c.minLevel === 'WARN' ? 'tag-amber' : 'tag-blue'">{{ c.minLevel }}</span></b></div>
+            <div class="prov-row"><span>最近发送</span><b><template v-if="c.lastSentAt"><span class="mono">{{ c.lastSentAt.slice(5) }}</span> <Pill :map="M.RESULT" :k="c.lastResult || 'SUCCESS'" /></template><template v-else>—</template></b></div>
+          </div>
+          <div class="prov-foot">
+            <button v-if="$can('notify:channel:test')" class="btn btn-sm btn-soft" type="button" @click="sendTest(c)"><CIcon name="send" />发送测试</button>
+            <button v-if="$can('notify:channel:manage')" class="btn btn-sm" type="button" @click="openEdit(c)"><CIcon name="edit" />编辑</button>
+            <button class="btn btn-sm" style="margin-left: auto" type="button" @click="((logDlg.row = c), (logDlg.visible = true))"><CIcon name="history" />记录</button>
+            <button v-if="$can('notify:channel:manage')" class="btn btn-sm btn-ghost link-danger" type="button" title="删除" @click="remove(c)"><CIcon name="trash" /></button>
           </div>
         </div>
-        <div v-if="!list.length" class="card">
-          <div class="card-body" style="display: grid; place-items: center; color: var(--t3)">
-            暂无通知渠道，点击右上角「新增通知渠道」
-          </div>
-        </div>
+        <div v-if="!list.length" class="tbl-empty" style="grid-column: 1 / -1; border: 1px dashed var(--border-2); border-radius: var(--r-lg)"><CIcon name="bell" /><div>暂无通知渠道，新增后告警将按级别路由推送</div></div>
       </div>
-      <CardShell title="最近发送记录" icon="Tickets" flush>
-        <div class="list-scroll" style="max-height: 220px">
-          <table class="tbl">
-            <thead><tr><th>时间</th><th>主题</th><th>结果</th><th>说明</th></tr></thead>
-            <tbody>
-              <tr v-for="l in recentLogs" :key="l.id">
-                <td><span class="mono num" style="font-size: 12px">{{ l.sentAt }}</span></td>
-                <td>{{ l.subject }}</td>
-                <td><span class="pill" :class="logResultPill(l.status)"><span class="dot" />{{ l.status }}</span></td>
-                <td><span class="sub" style="white-space: normal">{{ l.error || '—' }}</span></td>
-              </tr>
-              <tr v-if="!recentLogs.length"><td colspan="4"><div class="tbl-empty">暂无发送记录</div></td></tr>
-            </tbody>
-          </table>
+    </div>
+
+    <div class="grid g-2">
+      <CardShell title="告警路由规则" icon="sitemap" sub="恢复通知：对象恢复正常时按原渠道发送一次" flush>
+        <table class="tbl">
+          <thead><tr><th>告警级别</th><th>通知渠道</th><th>静默 / 去重</th></tr></thead>
+          <tbody>
+            <tr v-for="r in routing" :key="r.level">
+              <td><Pill :map="M.SEV" :k="r.level" /></td>
+              <td><div class="chips" style="flex-wrap: nowrap"><span v-for="ch in r.channels" :key="ch" class="tag"><CIcon :name="CH_META[ch]?.[0] || 'bell'" :size="12" />{{ chName(ch).replace('机器人', '') }}</span><span v-if="!r.channels.length" class="muted" style="font-size: 12px">无（未配置启用渠道）</span></div></td>
+              <td><span class="muted" style="font-size: 12.5px">{{ r.silence }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </CardShell>
+      <CardShell title="最近通知记录" icon="history" flush>
+        <div class="list">
+          <div v-for="l in recentLogs.slice(0, 8)" :key="l.id" class="li" style="cursor: default">
+            <span class="ticon" :class="l.status === 'SUCCESS' ? 'bg-green' : 'bg-red'"><CIcon :name="l.status === 'SUCCESS' ? 'check-circle' : 'x-circle'" /></span>
+            <div class="li-body"><div class="li-title ellipsis">{{ l.subject }}</div><div class="li-desc ellipsis">{{ l.channelName }}<template v-if="l.error && l.status !== 'SUCCESS'"> · {{ l.error }}</template></div></div>
+            <span class="li-meta mono" style="font-size: 11.5px">{{ (l.sentAt || '').slice(5, 16) }}</span>
+          </div>
+          <div v-if="!recentLogs.length" class="tbl-empty"><CIcon name="history" /><div>暂无通知记录</div></div>
         </div>
       </CardShell>
     </div>
 
-    <el-dialog v-model="dlg.visible" :title="dlg.id ? '编辑通知渠道' : '新增通知渠道'" width="560px">
-      <el-form label-width="120px">
-        <el-form-item label="渠道名称" required><el-input v-model="dlg.channelName" placeholder="如 运维企业微信" /></el-form-item>
-        <el-form-item label="渠道类型" required>
-          <el-select v-model="dlg.channelType" style="width: 100%" @change="onTypeChange">
-            <el-option v-for="(label, t) in TYPE_LABEL" :key="t" :value="t" :label="label" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="最低通知级别">
-          <el-radio-group v-model="dlg.minLevel">
-            <el-radio-button value="INFO">INFO</el-radio-button>
-            <el-radio-button value="WARN">WARN</el-radio-button>
-            <el-radio-button value="CRITICAL">CRITICAL</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="dlg.channelType !== 'INAPP'" :label="dlg.id ? '新配置（留空不改）' : '配置（JSON）'" :required="!dlg.id">
-          <el-input v-model="dlg.configJson" type="textarea" :rows="3" class="mono-input" :placeholder="configExample(dlg.channelType)" />
-        </el-form-item>
-        <el-form-item label="接收人摘要"><el-input v-model="dlg.recipients" placeholder="展示用摘要，如 运维群 / ops@example.com" /></el-form-item>
-        <el-form-item label="启用"><el-switch v-model="dlg.enabled" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="dlg.remark" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg.visible = false">取消</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
+    <Modal v-model="dlg.visible" :title="dlg.id ? '编辑通知渠道' : '新增通知渠道'" width="w-sm" :sub="dlg.channelName || chName(dlg.channelType)">
+      <div class="form-grid" style="grid-template-columns: minmax(0, 1fr)">
+        <div class="field"><label>渠道类型</label>
+          <select v-model="dlg.channelType" class="fselect" :disabled="!!dlg.id" @change="dlg.configJson = configExample(dlg.channelType)"><option v-for="k in Object.keys(CH_META)" :key="k" :value="k">{{ CH_META[k][1] }}</option></select>
+        </div>
+        <div class="field"><label>渠道名称<span class="req">*</span></label><input v-model="dlg.channelName" class="finput" placeholder="如 运维值班群" /></div>
+        <div class="field"><label>配置<span v-if="dlg.channelType !== 'INAPP'" class="req">*</span></label><textarea v-model="dlg.configJson" class="ftextarea mono" rows="4" :placeholder="dlg.id ? '留空表示不修改（已加密存储）' : 'Webhook 地址 / SMTP 参数（JSON）'" /><div class="hint">{{ dlg.id ? '留空表示不修改；' : '' }}Webhook / SMTP 密码等敏感信息加密存储，不回显明文</div></div>
+        <div class="field"><label>接收人</label><input v-model="dlg.recipients" class="finput" placeholder="群名 / 邮箱列表（展示用摘要）" /></div>
+        <div class="field"><label>最低通知级别</label>
+          <select v-model="dlg.minLevel" class="fselect"><option value="INFO">提示及以上</option><option value="WARN">警告及以上</option><option value="CRITICAL">仅严重</option></select>
+        </div>
+        <div class="field"><label>备注</label><input v-model="dlg.remark" class="finput" placeholder="可选" /></div>
+      </div>
+      <template #foot>
+        <button class="btn" type="button" @click="dlg.visible = false">取消</button>
+        <button class="btn btn-primary" type="button" :disabled="dlg.saving || !CONFIG_OK" @click="save"><CIcon name="check" />{{ dlg.id ? '保存' : '创建' }}</button>
       </template>
-    </el-dialog>
+    </Modal>
+
+    <StepProgress v-model="prog.visible" title="发送测试通知" :sub="prog.sub" :steps="prog.steps" :status="prog.status" :fail-at="prog.failAt" :done-text="prog.doneText" :fail-text="prog.failText" />
+
+    <Modal v-model="logDlg.visible" title="通知记录" width="w-sm" :sub="logDlg.row?.channelName">
+      <table class="tbl">
+        <thead><tr><th>时间</th><th>内容</th><th>结果</th></tr></thead>
+        <tbody><tr v-for="l in logsOf" :key="l.id"><td><span class="mono" style="font-size: 12px">{{ (l.sentAt || '').slice(5, 16) }}</span></td><td style="font-size: 12.5px">{{ l.subject }}</td><td><Pill :map="M.RESULT" :k="l.status" /></td></tr></tbody>
+      </table>
+      <template #foot><button class="btn" type="button" @click="logDlg.visible = false">关闭</button></template>
+    </Modal>
   </PageShell>
 </template>
 
 <style scoped>
-.prov-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
-  overflow: auto;
-  min-height: 0;
-  align-content: start;
-}
-.prov-logo {
-  width: 38px; height: 38px; border-radius: 10px; background: var(--p-weak);
-  color: var(--p-strong); display: grid; place-items: center; font-weight: 700; font-size: 13px;
-}
-.prov-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-top: 12px; font-size: 12.5px; }
-.prov-meta div { display: flex; justify-content: space-between; gap: 8px; }
-.prov-meta span { color: var(--t3); }
-.prov-meta b { font-weight: 550; word-break: break-all; text-align: right; }
 .mono, :deep(.mono) { font-family: var(--mono); }
-.sub { font-size: 11.5px; color: var(--t3); }
-.mono-input :deep(input), .mono-input :deep(textarea) { font-family: var(--mono); }
+.link-danger { color: var(--red-text); }
 </style>

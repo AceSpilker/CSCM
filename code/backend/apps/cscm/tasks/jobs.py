@@ -8,6 +8,7 @@ import logging
 from celery import current_app, shared_task
 from django.utils import timezone
 
+
 from apps.cscm.models import Server, SslTask
 from apps.cscm.services.ssh import check_server
 from apps.cscm.tasks.framework import append_log
@@ -38,9 +39,10 @@ def _finish(task: SslTask, ok: bool, summary: str = "", error: str = "", error_c
     task.end_time = timezone.now()
     task.duration_ms = int((task.end_time - task.start_time).total_seconds() * 1000) if task.start_time else None
     task.task_status = "SUCCESS" if ok else "FAILED"
-    task.result_summary = summary
-    task.error_message = error
-    task.error_code = error_code
+    # 列为 NOT NULL DEFAULT ''：调用方传 None 时统一落为空串，避免 (1048, "Column cannot be null")
+    task.result_summary = summary or ""
+    task.error_message = error or ""
+    task.error_code = error_code or ""
     can_retry = (not ok and task.task_type in RETRYABLE_JOBS
                  and task.retry_count < task.max_retry
                  and (error_code or "") not in NON_RETRYABLE_CODES)
@@ -170,6 +172,217 @@ def _nginx_check(task_id: int):
         _finish(task, False, error=str(exc), error_code="SYS.INTERNAL")
 
 
+def _dns_probe(domain) -> tuple[str, str, list[str], str | None]:
+    """单域名解析探测 → (状态 OK/WARN/FAIL, 记录类型, 解析地址列表, 说明)。与所属服务器地址比对。"""
+    import ipaddress
+    import socket as _socket
+
+    try:
+        infos = _socket.getaddrinfo(domain.domain_name, 443, _socket.AF_INET)
+    except _socket.gaierror:
+        # 域名不存在 / 无 A·CNAME 记录：给出业务可读的失败原因，而非系统级 errno 文案
+        return "FAIL", "A", [], "域名无法解析：未找到 A / CNAME 记录"
+    ips = sorted({i[4][0] for i in infos})
+    if not ips:
+        return "FAIL", "A", [], "无解析结果"
+    server = Server.objects.filter(id=domain.server_id).first()
+    rtype = "CNAME" if any(i[3] and i[3] != domain.domain_name for i in infos) else "A"
+    note = None
+    if server:
+        try:
+            ipaddress.ip_address(server.host)
+            expected = {server.host}
+        except ValueError:
+            expected = {i[4][0] for i in _socket.getaddrinfo(server.host, 443, _socket.AF_INET)}
+        if not expected & set(ips):
+            note = f"解析 {', '.join(ips)} 与所属服务器 {', '.join(sorted(expected))} 不一致"
+            return "WARN", rtype, ips, note
+    return "OK", rtype, ips, note
+
+
+@shared_task(name="cscm.tasks.jobs.dns_check")
+def _dns_check(task_id: int):
+    """域名解析检测（任务化，供域名管理「检测」按钮）：A / CNAME 查询 → 与所属服务器比对 → 服务商凭证状态。"""
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.models import DnsProvider, Domain
+
+        domain = Domain.objects.filter(id=task.domain_id).first()
+        if not domain:
+            _finish(task, False, error="域名不存在或已删除", error_code="SYS.NOT_FOUND")
+            return
+        append_log(task.id, f"查询 {domain.domain_name} 的 A / CNAME 记录", step="RESOLVE")
+        status, rtype, ips, note = _dns_probe(domain)
+        append_log(task.id, f"解析结果：{rtype} {'、'.join(ips) or '无'}" + (f"（{note}）" if note else ""), level="INFO" if status == "OK" else "WARN", step="RESOLVE")
+        provider = DnsProvider.objects.filter(id=domain.dns_provider_id).first()
+        if provider and provider.credential_status == "INVALID":
+            status = "WARN"
+            note = (note + "；" if note else "") + "DNS 服务商凭证已失效，请先轮换凭证"
+            append_log(task.id, "DNS 服务商凭证已失效", level="ERROR", step="CREDENTIAL")
+        else:
+            append_log(task.id, f"DNS 服务商凭证：{provider.credential_status if provider else '—'}", step="CREDENTIAL")
+        domain.dns_check_status, domain.record_type = status, rtype
+        domain.record_value = ips[0] if ips else ""
+        domain.last_dns_check_time = timezone.now()
+        domain.save(update_fields=["dns_check_status", "record_type", "record_value", "last_dns_check_time", "update_time"])
+        ok = status == "OK"
+        if ok:
+            _resolve_alerts("DNS_CHECK", "domain", domain.id)
+        else:
+            _alert("DNS_CHECK", "domain", domain.id, "WARN", f"{domain.domain_name} 解析异常", note or status)
+        # 解析失败（无记录）属检测不通过 → 任务 FAILED；地址不一致（WARN）仍视为检测完成但结果异常
+        _finish(task, status != "FAIL", summary="解析正常，可用于 DNS-01 验证" if ok else f"解析异常：{note}" if status != "FAIL" else "解析失败",
+                error=None if ok else (note or "解析失败"), error_code=None if ok else ("DNS_CHECK_WARN" if status == "WARN" else "DNS_CHECK_FAILED"))
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("dns_check failed")
+        try:
+            from apps.cscm.models import Domain
+
+            d = Domain.objects.filter(id=task.domain_id).first()
+            if d:
+                d.dns_check_status, d.last_dns_check_time = "FAIL", timezone.now()
+                d.save(update_fields=["dns_check_status", "last_dns_check_time", "update_time"])
+        except Exception:  # noqa: BLE001
+            pass
+        _finish(task, False, error=str(exc)[:300], error_code="DNS_CHECK_FAILED")
+
+
+@shared_task(name="cscm.tasks.jobs.cert_verify")
+def _cert_verify(task_id: int):
+    """证书有效性检测（任务化，供证书列表「检测」）：lineage 解析 → 指纹 / 有效期 → 私钥配对 → 线上指纹比对。"""
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.models import Certificate, HealthCheck
+        from apps.cscm.services.certbot import lineage_dir
+        from apps.cscm.services.deploy import health_check
+        from apps.cscm.services.x509 import parse_pem
+
+        cert = Certificate.objects.filter(id=task.certificate_id).first()
+        if not cert:
+            _finish(task, False, error="证书不存在或已删除", error_code="SYS.NOT_FOUND")
+            return
+        problems = []
+        lineage = lineage_dir(cert.lineage_name)
+        append_log(task.id, f"读取 Certbot lineage：{lineage}", step="LINEAGE")
+        cert_path, key_path = lineage / "cert.pem", lineage / "privkey.pem"
+        meta = None
+        if cert_path.exists():
+            meta = parse_pem(cert_path.read_text())
+            append_log(task.id, f"解析证书：CN={meta['subject_cn']} · SAN {len(meta['domains'])} 个 · {meta['key_type']}", step="PARSE")
+            if meta["fingerprint"] != cert.fingerprint_sha256:
+                problems.append("证书文件指纹与中央库不一致（可能被人为替换）")
+                append_log(task.id, "指纹比对：与中央库不一致", level="ERROR", step="FINGERPRINT")
+            else:
+                append_log(task.id, "指纹比对：与中央库一致", step="FINGERPRINT")
+            if meta["not_after"] <= timezone.now():
+                problems.append(f"证书已过期（{meta['not_after']:%Y-%m-%d}）")
+                append_log(task.id, "有效期检查：已过期", level="ERROR", step="VALIDITY")
+            else:
+                append_log(task.id, f"有效期检查：{meta['not_before']:%Y-%m-%d} → {meta['not_after']:%Y-%m-%d}", step="VALIDITY")
+        else:
+            append_log(task.id, "lineage 中未找到 cert.pem（证书可能仍在申请中）", level="WARN", step="LINEAGE")
+            problems.append("证书文件不存在")
+        if cert_path.exists() and key_path.exists():
+            try:
+                from cryptography import x509 as _x509
+                from cryptography.hazmat.primitives import serialization
+
+                c_pub = _x509.load_pem_x509_certificate(cert_path.read_bytes()).public_key().public_bytes(
+                    serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+                k = serialization.load_pem_private_key(key_path.read_bytes(), None)
+                k_pub = k.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+                if c_pub == k_pub:
+                    append_log(task.id, "证书与私钥公钥比对：匹配", step="PAIR")
+                else:
+                    problems.append("证书与私钥不匹配")
+                    append_log(task.id, "证书与私钥公钥比对：不匹配", level="ERROR", step="PAIR")
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"私钥解析失败：{exc}")
+                append_log(task.id, f"私钥解析失败：{exc}", level="ERROR", step="PAIR")
+        if cert.deployed_version and cert.deployed_checksum:
+            server = Server.objects.filter(id=cert.server_id).first()
+            if server and server.ssh_status != "OFFLINE":
+                try:
+                    from apps.cscm.services.ssh import run_command
+
+                    # 线上 fullchain+privkey 合并摘要（与部署记录 checksum_sha256 / deployed_checksum 同算法）→ 与最近一次部署值比对；
+                    # 证书 DER 指纹与文件摘要不是同一口径，不能直接互比
+                    remote = run_command(server, f"cd {server.ssl_base_path}/{cert.primary_domain}/current && cat fullchain.pem privkey.pem | sha256sum | cut -c1-64")
+                    if remote.strip() and remote.strip() == cert.deployed_checksum.split(":")[0]:
+                        append_log(task.id, "目标服务器文件指纹：与最近一次部署一致", step="REMOTE")
+                    else:
+                        problems.append("目标服务器证书文件与最近一次部署不一致（可能被人为替换）")
+                        append_log(task.id, "目标服务器文件指纹：与最近一次部署不一致", level="ERROR", step="REMOTE")
+                except Exception as exc:  # noqa: BLE001
+                    append_log(task.id, f"目标服务器指纹读取失败：{str(exc)[:120]}", level="WARN", step="REMOTE")
+        host = Server.objects.filter(id=cert.server_id).values_list("host", flat=True).first()
+        ok, detail = health_check(host, cert.primary_domain, cert.fingerprint_sha256,
+                                  connectivity_only=(cert.health_check_mode == "connectivity_only")) if host else (False, "目标服务器不存在")
+        append_log(task.id, f"HTTPS 在线检测（SNI {cert.primary_domain}）：{'通过' if ok else '失败'} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
+        if not ok:
+            problems.append(f"HTTPS 在线检测未通过：{detail}")
+        HealthCheck.objects.create(certificate_id=cert.id, server_id=cert.server_id, task_id=task.id, domain_name=cert.primary_domain,
+                                   check_type="cert_verify", result="PASS" if ok else "FAIL", fingerprint_match=ok if ok else False,
+                                   error_message="" if ok else detail, check_time=timezone.now())
+        cert.last_verify_time = timezone.now()
+        if problems:
+            cert.status, cert.error_message = "ERROR", "；".join(problems)
+            _alert("CERT_VERIFY", "certificate", cert.id, "CRITICAL", f"{cert.primary_domain} 证书检测异常", "；".join(problems))
+        else:
+            _resolve_alerts("CERT_VERIFY", "certificate", cert.id)
+            cert.error_message = ""
+            # 检测通过：此前因检测结果置为 ERROR 的已签发证书恢复为 ACTIVE，否则后续检测会被跳过且状态无法自愈
+            if cert.status == "ERROR" and cert.deployed_version:
+                cert.status = "ACTIVE"
+        cert.save(update_fields=["last_verify_time", "status", "error_message", "update_time"])
+        _finish(task, not problems, summary="检测完成，证书有效" if not problems else "；".join(problems),
+                error=None if not problems else "；".join(problems), error_code=None if not problems else "CERT_VERIFY_FAILED")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("cert_verify failed")
+        _finish(task, False, error=str(exc)[:300], error_code="SYS.INTERNAL")
+
+
+@shared_task(name="cscm.tasks.jobs.https_check")
+def _https_check(task_id: int):
+    """HTTPS 连通性检测（任务化，供证书操作菜单 / 监控页「立即检查」）：TLS 握手 + 指纹比对 → ssl_health_check。"""
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.models import Certificate, HealthCheck, Server
+        from apps.cscm.services.deploy import health_check
+
+        certs = list(Certificate.objects.filter(status="ACTIVE").exclude(deployed_version=""))
+        if task.certificate_id:
+            certs = [c for c in certs if c.id == task.certificate_id]
+        passed = failed = 0
+        for cert in certs:
+            server = Server.objects.filter(id=cert.server_id).first()
+            if not server:
+                continue
+            ok, detail = health_check(server.host, cert.primary_domain, cert.fingerprint_sha256,
+                                      connectivity_only=(cert.health_check_mode == "connectivity_only"))
+            append_log(task.id, f"{cert.primary_domain}：{'通过' if ok else '失败'} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
+            HealthCheck.objects.create(certificate_id=cert.id, server_id=server.id, task_id=task.id, domain_name=cert.primary_domain,
+                                       check_type="https", result="PASS" if ok else "FAIL", fingerprint_match=ok if ok else False,
+                                       error_message="" if ok else detail, check_time=timezone.now())
+            if ok:
+                passed += 1
+                _resolve_alerts("HTTPS_FAILED", "certificate", cert.id)
+            else:
+                failed += 1
+                _alert("HTTPS_FAILED", "certificate", cert.id, "CRITICAL", f"{cert.primary_domain} HTTPS 检查失败", detail)
+        _finish(task, failed == 0, summary=f"检测 {passed + failed} 个域名：{passed} 通过 · {failed} 失败",
+                error=None if failed == 0 else f"{failed} 个域名 HTTPS 检查失败", error_code=None if failed == 0 else "HTTPS_CHECK_FAILED")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("https_check failed")
+        _finish(task, False, error=str(exc)[:300], error_code="SYS.INTERNAL")
+
+
 @shared_task(name="cscm.tasks.jobs.cert_renew")
 def _cert_renew(task_id: int):
     """手动 / 自动续期（docs/workflows.html）：certbot renew --cert-name <lineage>。
@@ -224,7 +437,7 @@ def _cert_renew(task_id: int):
                                    params={"certificateId": cert.id}, trigger="hook",
                                    user=None, certificate_id=cert.id, server_id=cert.server_id,
                                    dedupe_keys=(("certificate_id", cert.id),))
-                append_log(task.id, f"已创建自动部署任务 {hook_task.taskNo}")
+                append_log(task.id, f"已创建自动部署任务 {hook_task.task_no}")
             except Exception as hook_err:  # noqa: BLE001 部署任务创建失败不否定续期结果
                 append_log(task.id, f"自动部署任务创建失败：{hook_err}", level="WARN")
         _finish(task, True, summary=f"续期成功，新到期 {meta['not_after']:%Y-%m-%d}")
@@ -372,6 +585,31 @@ def _check_https():
     return changed
 
 
+@shared_task(name="cscm.tasks.certbot.renew_all")
+def _renew_all():
+    """每日 03:17 / 15:17 certbot 续期检查：为开启自动续期的有效证书逐张创建 CERT_RENEW 任务（未进窗口的任务以 SKIPPED 结束）。"""
+    from apps.cscm.models import Certificate
+    from apps.cscm.tasks.framework import submit
+
+    dispatched, skipped = [], 0
+    active = set(SslTask.objects.filter(task_type="CERT_RENEW", task_status__in=("PENDING", "QUEUED", "RUNNING", "RETRYING"))
+                 .values_list("certificate_id", flat=True))
+    for cert in Certificate.objects.filter(status="ACTIVE", auto_renew=True).order_by("id"):
+        if cert.id in active:
+            skipped += 1
+            continue
+        try:
+            t = submit("CERT_RENEW", f"自动续期 {cert.primary_domain}", params={"certificateId": cert.id},
+                       trigger="schedule", user=None, certificate_id=cert.id, server_id=cert.server_id,
+                       dedupe_keys=(("certificate_id", cert.id),))
+            dispatched.append(t.task_no)
+        except Exception as exc:  # noqa: BLE001 单张去重冲突不影响其他
+            skipped += 1
+            logger.debug("renew_all skip %s: %s", cert.primary_domain, exc)
+    logger.info("renew_all: dispatched=%s skipped=%s", len(dispatched), skipped)
+    return {"dispatched": dispatched, "skipped": skipped}
+
+
 @shared_task(name="cscm.tasks.servers.check_all")
 def _check_all_servers():
     """每 5 分钟全量服务器检测：逐台派发 SERVER_CHECK 任务（docs：批量检测）。"""
@@ -382,7 +620,7 @@ def _check_all_servers():
     for server in Server.objects.exclude(status="DISABLED"):
         try:
             t = submit("SERVER_CHECK", f"服务器检测 {server.server_name}", params={"server_id": server.id},
-                       trigger="scheduled", server_id=server.id,
+                       trigger="schedule", server_id=server.id,
                        dedupe_keys=(("server_id", server.id),))
             dispatched.append(t.task_no)
         except Exception as exc:  # noqa: BLE001 单台去重冲突不影响其他
@@ -397,8 +635,11 @@ def _verify_all():
     from apps.cscm.services.x509 import parse_pem
     from apps.cscm.models import Certificate
 
-    changed = {"verified": 0, "mismatch": 0}
-    for cert in Certificate.objects.filter(status="ACTIVE"):
+    changed = {"verified": 0, "mismatch": 0, "recovered": 0}
+    from django.db.models import Q
+
+    # 同时覆盖 ACTIVE 与此前被置为 ERROR 的证书：后者复检通过后自愈，避免永远不再被检测
+    for cert in Certificate.objects.filter(Q(status="ACTIVE") | Q(status="ERROR")):
         path = lineage_dir(cert.lineage_name) / "cert.pem"
         if not path.exists():
             continue
@@ -411,6 +652,11 @@ def _verify_all():
             cert.error_message = "证书文件指纹与中央库不一致（可能被人为替换）"
             _alert("CERT_MISMATCH", "certificate", cert.id, "CRITICAL",
                    f"{cert.primary_domain} 证书文件与库内指纹不一致", str(cert.error_message))
+        elif cert.status == "ERROR" and cert.deployed_version and meta["not_after"] > timezone.now():
+            changed["recovered"] += 1
+            cert.status = "ACTIVE"
+            cert.error_message = ""
+            _resolve_alerts("CERT_MISMATCH", "certificate", cert.id)
         cert.save(update_fields=["last_verify_time", "status", "error_message", "update_time"])
     logger.info("verify_all: %s", changed)
     return changed
@@ -418,33 +664,26 @@ def _verify_all():
 
 @shared_task(name="cscm.tasks.monitoring.check_dns")
 def _check_dns():
-    """每日 02:30 DNS 解析检测：中央服务器解析 A 记录并与登记值比对。"""
-    import socket as _socket
-
+    """每日 02:30 DNS 解析检测：中央服务器解析 A / CNAME 记录并与所属服务器比对。"""
     from apps.cscm.models import Domain
 
     changed = {"ok": 0, "fail": 0}
     for d in Domain.objects.exclude(status="DISABLED"):
         try:
-            infos = _socket.getaddrinfo(d.domain_name, 443, _socket.AF_INET)
-            ips = sorted({i[4][0] for i in infos})
-            ok = not d.record_value or d.record_value in ips
-            d.dns_check_status = "OK" if ok else "WARN"
-            d.record_type, d.record_value = "A", ips[0]
-            changed["ok" if ok else "fail"] += 1
-            if ok:
+            status, rtype, ips, note = _dns_probe(d)
+            d.dns_check_status, d.record_type = status, rtype
+            d.record_value = ips[0] if ips else ""
+            changed["ok" if status == "OK" else "fail"] += 1
+            if status == "OK":
                 _resolve_alerts("DNS_CHECK", "domain", d.id)
             else:
-                _alert("DNS_CHECK", "domain", d.id, "WARN",
-                       f"{d.domain_name} 解析值与登记不一致", f"当前解析：{'、'.join(ips)}")
+                _alert("DNS_CHECK", "domain", d.id, "WARN", f"{d.domain_name} 解析异常", note or status)
         except Exception as exc:  # noqa: BLE001
             d.dns_check_status = "FAIL"
             changed["fail"] += 1
-            _alert("DNS_CHECK", "domain", d.id, "WARN",
-                   f"{d.domain_name} 解析失败", str(exc)[:200])
+            _alert("DNS_CHECK", "domain", d.id, "WARN", f"{d.domain_name} 解析失败", str(exc)[:200])
         d.last_dns_check_time = timezone.now()
-        d.save(update_fields=["dns_check_status", "record_type", "record_value",
-                              "last_dns_check_time", "update_time"])
+        d.save(update_fields=["dns_check_status", "record_type", "record_value", "last_dns_check_time", "update_time"])
     logger.info("check_dns: %s", changed)
     return changed
 
@@ -455,9 +694,21 @@ def _compensate():
     from apps.cscm.models import Certificate, Server
     from apps.cscm.tasks.framework import submit
 
+    from apps.cscm.services.deploy import _combined_checksum
+
+    def _is_current(cert) -> bool:
+        """服务器已是最新：中央 lineage 的组合校验值（fullchain+privkey）与上次部署一致。
+        注意不能用指纹比较——deployed_checksum 是组合校验值，与证书指纹永远不相等。"""
+        if not cert.deployed_checksum:
+            return False
+        try:
+            return _combined_checksum(cert.lineage_name) == cert.deployed_checksum
+        except Exception:  # noqa: BLE001 lineage 不可读（如导入证书）→ 视为待部署
+            return False
+
     created = []
     for cert in Certificate.objects.filter(status="ACTIVE", auto_deploy=True).exclude(deployed_version=""):
-        if cert.deployed_checksum and cert.fingerprint_sha256 in cert.deployed_checksum:
+        if _is_current(cert):
             continue                                    # 服务器已是最新
         server = Server.objects.filter(id=cert.server_id, ssh_status="ONLINE").first()
         if not server:

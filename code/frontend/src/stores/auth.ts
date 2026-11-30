@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { authApi } from '@/api/auth'
-import { getRefreshToken, getToken } from '@/api/request'
+import { clearTokens, getRefreshToken, getToken, setTokens } from '@/api/request'
 
 export interface MenuNode {
   id: number
@@ -22,7 +22,15 @@ interface UserInfo {
   username: string
   nickname: string
   avatar: string
+  email: string
+  phone: string
+  status: boolean
+  lastLogin: string | null
+  lastLoginIp: string | null
+  createTime: string
+  /** 角色名称（展示用） */
   roles: string[]
+  /** 权限串（按钮级控制用） */
   permissions: string[]
 }
 
@@ -43,13 +51,12 @@ export const useAuthStore = defineStore('auth', {
     },
   },
   actions: {
-    async login(payload: { userName: string; password: string; captchaKey: string; captchaCode: string }) {
+    async login(payload: { userName: string; password: string; captchaKey: string; captchaCode: string }, remember = true) {
       const data: any = await authApi.login(payload)
-      localStorage.setItem('cscm.token', data.token)
-      localStorage.setItem('cscm.refresh', data.refreshToken)
+      setTokens(data.token, data.refreshToken, remember)
       this.token = data.token
-      this.user = data.user
-      this.menus = data.menus || []
+      // 登录接口只返回 token + 用户；菜单树来自 /auth/me/（与刷新页面后的恢复路径一致）
+      await this.fetchMe()
     },
     async fetchMe() {
       const data: any = await authApi.me()
@@ -60,8 +67,7 @@ export const useAuthStore = defineStore('auth', {
       try {
         await authApi.logout(getRefreshToken())
       } finally {
-        localStorage.removeItem('cscm.token')
-        localStorage.removeItem('cscm.refresh')
+        clearTokens()
         this.$reset()
       }
     },

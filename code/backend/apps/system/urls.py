@@ -11,5 +11,6 @@ router.register("menus", views.MenuViewSet, basename="system-menu")
 router.register("configs", views.ConfigViewSet, basename="system-config")
 
 urlpatterns = router.urls + [
+    path("status", views.system_status),
     # 定时任务 / 操作日志等框架增强接口在后续阶段按需补充
 ]

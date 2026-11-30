@@ -8,6 +8,8 @@ export const authApi = {
   me: () => http.get('/api/v1/auth/me/'),
   changePassword: (data: { oldPassword: string; newPassword: string }) =>
     http.put('/api/v1/auth/password/', data),
+  /** 个人资料更新（昵称 / 邮箱 / 手机） */
+  updateProfile: (data: Record<string, unknown>) => http.put('/api/v1/auth/profile/', data),
 }
 
 export const systemApi = {
@@ -26,4 +28,8 @@ export const systemApi = {
   deleteMenu: (id: number) => http.delete(`/api/v1/system/menus/${id}/`),
   configs: () => http.get('/api/v1/system/configs/'),
   updateConfig: (id: number, value: string) => http.put(`/api/v1/system/configs/${id}/`, { value }),
+  /** 从代码同步：扫描后端 rbac_permissions，返回未登记的权限串 */
+  syncPermissions: () => http.get('/api/v1/system/menus/sync/'),
+  /** 运行状态：Redis / Broker / worker / Beat / Certbot（侧边栏与仪表盘共用，60s 缓存） */
+  status: () => http.get('/api/v1/system/status'),
 }

@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+/**
+ * 全局搜索（prototype #globalSearch + P.popover）：锚定在顶栏搜索框下方的 .pop.w-xl 气泡，
+ * 分组展示服务器 / 域名 / 证书 / 任务，↑↓ 选择、回车跳转、Esc 关闭；⌘K / Ctrl+K 全局唤起。
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { certApi } from '@/api/cert'
 import { domainApi, serverApi } from '@/api/resource'
 import { taskApi } from '@/api/task'
 
+const props = defineProps<{ modelValue: boolean; anchor: HTMLElement | null }>()
+const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
+
 const router = useRouter()
-const open = ref(false)
+const open = computed({ get: () => props.modelValue, set: (v: boolean) => emit('update:modelValue', v) })
 const keyword = ref('')
 const loading = ref(false)
 const active = ref(0)
@@ -15,12 +22,13 @@ const results = reactive<{
   server: any[]; domain: any[]; certificate: any[]; task: any[]
 }>({ server: [], domain: [], certificate: [], task: [] })
 
-/** 分组结果扁平化（docs/frontend.html：搜索服务器、域名、证书、任务号，回车跳转） */
+type Tone = 'blue' | 'cyan' | 'violet' | 'gray'
+/** 分组定义与原型一致：图标 / 底色 / 副标题 */
 const groups = computed(() => [
-  { label: '服务器', icon: 'Cpu', items: results.server.map((r) => ({ id: 'S' + r.id, title: r.serverName, sub: `${r.host}:${r.sshPort}`, path: `/resource/servers/${r.id}` })) },
-  { label: '域名', icon: 'Link', items: results.domain.map((r) => ({ id: 'D' + r.id, title: r.domainName, sub: r.remark || '域名', path: '/resource/domains' })) },
-  { label: '证书', icon: 'Postcard', items: results.certificate.map((r) => ({ id: 'C' + r.id, title: r.certificateName, sub: r.primaryDomain, path: `/cert/certificates/${r.id}` })) },
-  { label: '任务', icon: 'List', items: results.task.map((r) => ({ id: 'T' + r.id, title: r.taskNo, sub: r.taskName, path: `/ops/tasks/${r.id}` })) },
+  { label: '服务器', icon: 'server', tone: 'blue' as Tone, items: results.server.map((r) => ({ id: 'S' + r.id, title: r.serverName, sub: `${r.host}:${r.sshPort}`, path: `/resource/servers/${r.id}` })) },
+  { label: '域名', icon: 'globe', tone: 'cyan' as Tone, items: results.domain.map((r) => ({ id: 'D' + r.id, title: r.domainName, sub: r.remark || '域名', path: '/resource/domains' })) },
+  { label: '证书', icon: 'shield-check', tone: 'violet' as Tone, items: results.certificate.map((r) => ({ id: 'C' + r.id, title: r.certificateName, sub: r.primaryDomain, path: `/cert/certificates/${r.id}` })) },
+  { label: '任务', icon: 'hash', tone: 'gray' as Tone, items: results.task.map((r) => ({ id: 'T' + r.id, title: r.taskNo, sub: r.taskName, path: `/ops/tasks/${r.id}` })) },
 ].filter((g) => g.items.length))
 
 const flat = computed(() => groups.value.flatMap((g) => g.items))
@@ -57,8 +65,6 @@ async function search() {
 
 function go(item: { path: string }) {
   open.value = false
-  keyword.value = ''
-  results.server = []; results.domain = []; results.certificate = []; results.task = []
   router.push(item.path)
 }
 
@@ -72,93 +78,63 @@ function onKeydown(e: KeyboardEvent) {
 function globalKey(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    open.value = true
-    nextTick(() => inputEl.value?.focus())
+    open.value = !open.value
   }
 }
+
+watch(open, async (v) => {
+  if (v) {
+    active.value = 0
+    await nextTick()
+    inputEl.value?.focus()
+  } else {
+    keyword.value = ''
+    results.server = []; results.domain = []; results.certificate = []; results.task = []
+  }
+})
 
 onMounted(() => window.addEventListener('keydown', globalKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', globalKey))
 
-function show() {
-  open.value = true
-  nextTick(() => inputEl.value?.focus())
-}
-
-defineExpose({ show })
+defineExpose({ show: () => (open.value = true) })
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="cp-mask" @click.self="open = false">
-      <div class="cp">
-        <div class="cp-input">
-          <el-icon :size="16" style="color: var(--t3)"><Search /></el-icon>
-          <input
-            ref="inputEl"
-            v-model="keyword"
-            placeholder="搜索服务器、域名、证书、任务号…"
-            @input="onInput"
-            @keydown="onKeydown"
-          />
-          <kbd>Esc</kbd>
-        </div>
-        <div class="cp-body">
-          <div v-if="loading" style="padding: 18px; color: var(--t3); text-align: center; font-size: 13px">搜索中…</div>
-          <template v-else-if="groups.length">
-            <template v-for="g in groups" :key="g.label">
-              <div class="cp-label">{{ g.label }}</div>
-              <div
-                v-for="(item, i) in g.items"
-                :key="item.id"
-                class="cp-item"
-                :class="{ active: flat[active]?.id === item.id }"
-                @mouseenter="active = flat.findIndex((x) => x.id === item.id)"
-                @click="go(item)"
-              >
-                <el-icon :size="15" style="color: var(--p)"><component :is="g.icon" /></el-icon>
-                <span class="cp-title">{{ item.title }}</span>
-                <span class="cp-sub">{{ item.sub }}</span>
-              </div>
-            </template>
-          </template>
-          <div v-else-if="keyword" style="padding: 24px; color: var(--t3); text-align: center; font-size: 13px">
-            没有匹配「{{ keyword }}」的结果
+  <Popover v-model="open" :anchor="anchor" width="w-xl" align="left">
+    <div class="input" style="margin: 6px; width: 340px">
+      <CIcon name="search" />
+      <input ref="inputEl" v-model="keyword" placeholder="搜索服务器、域名、证书、任务编号…" @input="onInput" @keydown="onKeydown" />
+      <kbd>Esc</kbd>
+    </div>
+    <div style="max-height: 360px; overflow: auto; min-height: 60px">
+      <div v-if="loading" style="padding: 22px; text-align: center; color: var(--t3); font-size: 12.5px">搜索中…</div>
+      <template v-else-if="groups.length">
+        <template v-for="g in groups" :key="g.label">
+          <div class="pop-head">{{ g.label }}</div>
+          <div
+            v-for="item in g.items"
+            :key="item.id"
+            class="pop-item"
+            :class="{ active: flat[active]?.id === item.id }"
+            @mouseenter="active = flat.findIndex((x) => x.id === item.id)"
+            @click="go(item)"
+          >
+            <span class="ticon" :class="'bg-' + g.tone"><CIcon :name="g.icon" /></span>
+            <span style="flex: 1; min-width: 0">
+              <div class="ellipsis" style="font-weight: 600">{{ item.title }}</div>
+              <div class="ellipsis muted" style="font-size: 11.5px">{{ item.sub }}</div>
+            </span>
           </div>
-          <div v-else style="padding: 18px; color: var(--t3); font-size: 12.5px; text-align: center; line-height: 1.9">
-            输入关键字搜索服务器、域名、证书与任务<br />
-            <span style="font-size: 11px">↑↓ 选择 · 回车跳转 · Esc 关闭</span>
-          </div>
-        </div>
+        </template>
+      </template>
+      <div v-else-if="keyword" style="padding: 22px; text-align: center; color: var(--t3); font-size: 12.5px">没有匹配的结果</div>
+      <div v-else style="padding: 22px; text-align: center; color: var(--t3); font-size: 12.5px">
+        输入关键词，例如 <b>api</b>、<b>example.cn</b>、<b>T-20261130</b>
       </div>
     </div>
-  </Teleport>
+  </Popover>
 </template>
 
 <style scoped>
-.cp-mask {
-  position: fixed; inset: 0; z-index: 2000;
-  background: rgba(23, 34, 59, 0.35); backdrop-filter: blur(2px);
-  display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh;
-}
-.cp {
-  width: 560px; max-width: 92vw; max-height: 60vh; display: grid; grid-template-rows: auto minmax(0, 1fr);
-  background: #fff; border: 1px solid var(--border); border-radius: 16px;
-  box-shadow: 0 30px 70px -18px rgba(23, 34, 59, 0.3); overflow: hidden;
-}
-.cp-input {
-  display: flex; align-items: center; gap: 10px; padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.cp-input input { border: 0; outline: 0; flex: 1; font-size: 15px; color: var(--t1); background: transparent; }
-.cp-body { overflow: auto; padding: 8px; }
-.cp-label { font-size: 11px; font-weight: 700; color: var(--t3); letter-spacing: 0.6px; padding: 10px 10px 4px; }
-.cp-item {
-  display: grid; grid-template-columns: 20px auto minmax(0, 1fr); align-items: center; gap: 10px;
-  padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13.5px;
-}
-.cp-item.active, .cp-item:hover { background: var(--p-weak); }
-.cp-title { font-weight: 600; color: var(--t1); white-space: nowrap; }
-.cp-sub { color: var(--t3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mono, :deep(.mono) { font-family: var(--mono); }
+.pop-item.active { background: var(--p-weak); color: var(--p-strong); }
 </style>

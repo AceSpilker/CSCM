@@ -11,7 +11,7 @@ const route = useRoute()
     <div class="card">
       <div class="card-body" style="display: grid; place-items: center; min-height: 300px; color: var(--t3)">
         <div style="text-align: center">
-          <el-icon :size="42"><Box /></el-icon>
+          <CIcon name="box" :size="42" />
           <div style="margin-top: 10px">页面建设中</div>
         </div>
       </div>
