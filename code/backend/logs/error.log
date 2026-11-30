@@ -160,3 +160,79 @@ Traceback (most recent call last):
     raise FieldError(
 django.core.exceptions.FieldError: Cannot resolve keyword 'certificate' into field. Choices are: certificate_id, create_by, create_time, del_flag, domain_id, id, is_primary, update_by, update_time
 2026-11-30 17:04:00,865 ERROR [-] django.server "DELETE /api/v1/domains/1/ HTTP/1.1" 500 148618
+2026-11-30 17:21:41,928 ERROR [201e31179e064658] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_cert.py", line 84, in precheck
+    return Response(ok(precheck(
+                       ^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/issue.py", line 52, in precheck
+    .exclude(certificate__status__in=("ARCHIVED",)).exists())
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1486, in exclude
+    return self._filter_or_exclude(True, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1496, in _filter_or_exclude
+    clone._filter_or_exclude_inplace(negate, args, kwargs)
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/query.py", line 1504, in _filter_or_exclude_inplace
+    self._query.add_q(~Q(*args, **kwargs))
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1609, in add_q
+    clause, _ = self._add_q(q_object, self.used_aliases)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1641, in _add_q
+    child_clause, needed_inner = self.build_filter(
+                                 ^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1491, in build_filter
+    lookups, parts, reffed_expression = self.solve_lookup_type(arg, summarize)
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1303, in solve_lookup_type
+    _, field, _, lookup_parts = self.names_to_path(lookup_splitted, self.get_meta())
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/django/db/models/sql/query.py", line 1769, in names_to_path
+    raise FieldError(
+django.core.exceptions.FieldError: Cannot resolve keyword 'certificate' into field. Choices are: certificate_id, create_by, create_time, del_flag, domain_id, id, is_primary, update_by, update_time
+2026-11-30 17:21:42,068 ERROR [-] django.request Internal Server Error: /api/v1/certificates/precheck/
+2026-11-30 17:21:42,069 ERROR [-] django.server "POST /api/v1/certificates/precheck/ HTTP/1.1" 500 83
+2026-11-30 17:22:15,192 ERROR [-] apps.cscm.task cert_issue failed
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/tasks/jobs.py", line 95, in _cert_issue
+    result = issue(task)
+             ^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/issue.py", line 88, in issue
+    ini_path, plugin, cleanup = dns_svc.write_plugin_ini(provider)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/dns.py", line 62, in write_plugin_ini
+    secret = decrypt_credential(p)
+             ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/dns.py", line 50, in decrypt_credential
+    raw = SecretBox.decrypt(p.credential_ciphertext, aad=f"ssl_dns_provider:credential_ciphertext:{p.pk}")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/common/crypto.py", line 72, in decrypt
+    raise ValueError("密文格式非法（缺少 v1: 前缀）")
+ValueError: 密文格式非法（缺少 v1: 前缀）
+2026-11-30 17:23:07,708 ERROR [-] apps.cscm.task cert_issue failed
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/tasks/jobs.py", line 95, in _cert_issue
+    result = issue(task)
+             ^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/issue.py", line 104, in issue
+    raise ValueError(f"certbot 退出码 {code}，输出末段：\n{tail}")
+ValueError: certbot 退出码 1，输出末段：
+An unexpected error occurred:
+AssertionError: Action corresponding to argument -p is None
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /var/folders/sx/3g131pc13y742s7mlzzrfrb80000gn/T/certbot-log-e6vgiw18/log or re-run Certbot with -v for more details.
+2026-11-30 17:24:44,918 ERROR [-] apps.cscm.task cert_issue failed
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/tasks/jobs.py", line 95, in _cert_issue
+    result = issue(task)
+             ^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/issue.py", line 104, in issue
+    raise ValueError(f"certbot 退出码 {code}，输出末段：\n{tail}")
+ValueError: certbot 退出码 1，输出末段：
+Saving debug log to /Users/mrlin/ZCodeProject/CSCM/code/backend/var/certbot/logs/letsencrypt.log
+Requesting a certificate for api.example.com
+An unexpected error occurred:
+Error creating new order :: Cannot issue for "api.example.com": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /Users/mrlin/ZCodeProject/CSCM/code/backend/var/certbot/logs/letsencrypt.log or re-run Certbot with -v for more details.

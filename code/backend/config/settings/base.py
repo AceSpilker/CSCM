@@ -164,7 +164,7 @@ LOGGING = {
     "filters": {"trace_id": {"()": "apps.common.middleware.TraceIdFilter"}},
     "formatters": {"standard": {"format": "%(asctime)s %(levelname)s [%(trace_id)s] %(name)s %(message)s"}},
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "standard"},
+        "console": {"class": "logging.StreamHandler", "formatter": "standard", "filters": ["trace_id"]},
         "file_all": {"class": "logging.handlers.RotatingFileHandler",
                      "filename": str(LOG_DIR / "app.log"), "maxBytes": 10 * 1024 * 1024,
                      "backupCount": 5, "filters": ["trace_id"], "formatter": "standard", "level": "INFO"},

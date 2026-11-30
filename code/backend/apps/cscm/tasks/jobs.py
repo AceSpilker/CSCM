@@ -83,6 +83,27 @@ def _server_check(task_id: int):
         _finish(task, False, error=str(exc), error_code="SYS.INTERNAL")
 
 
+@shared_task(name="cscm.tasks.jobs.cert_issue")
+def _cert_issue(task_id: int):
+    task = _load(task_id)
+    if not task:
+        return
+    try:
+        from apps.cscm.services.issue import issue
+
+        append_log(task.id, "开始证书申请（DNS-01）", step="PRECHECK")
+        result = issue(task)
+        _finish(task, True,
+                summary=f"签发成功，{result['notAfter']} 到期（Staging 环境不对互联网信任）",
+                error_code="")
+        append_log(task.id, f"申请完成：证书 id={result['certificateId']}", level="SUCCESS")
+    except Exception as exc:  # noqa: BLE001 certbot 输出已进日志
+        logger.exception("cert_issue failed")
+        append_log(task.id, f"申请失败：{str(exc)[:400]}", level="ERROR")
+        code = "CERT.DOMAIN_TAKEN" if "已被覆盖" in str(exc) or "DOMAIN_TAKEN" in str(exc) else "CERT.ISSUE_FAILED"
+        _finish(task, False, error=str(exc)[:800], error_code=code)
+
+
 @shared_task(name="cscm.tasks.jobs.nginx_check")
 def _nginx_check(task_id: int):
     task = _load(task_id)

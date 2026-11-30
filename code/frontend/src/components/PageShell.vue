@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 页面骨架（docs/frontend.html 布局约束 + prototype .page-head）：页头 auto / 主体 minmax(0,1fr)。 */
-defineProps<{ title: string; desc?: string; back?: string }>()
+defineProps<{ title: string; desc?: string; back?: boolean | string }>()
 defineEmits<{ (e: 'back'): void }>()
 </script>
 
