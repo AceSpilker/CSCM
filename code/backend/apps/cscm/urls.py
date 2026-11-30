@@ -2,7 +2,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from apps.cscm import views_cert, views_deploy, views_logs, views_monitor, views_ops, views_resource, views_task
+from apps.cscm import views_cert, views_deploy, views_logs, views_monitor, views_notify, views_ops, views_resource, views_task
 
 router = DefaultRouter(trailing_slash=True)
 router.register("servers", views_resource.ServerViewSet, basename="cscm-server")
@@ -20,6 +20,7 @@ router.register("dashboard", views_monitor.DashboardView, basename="cscm-dashboa
 router.register("logs/operations", views_logs.OperationLogViewSet, basename="cscm-oplog")
 router.register("logs/login", views_logs.LoginLogViewSet, basename="cscm-loginlog")
 router.register("logs/tasks", views_logs.TaskLogViewSet, basename="cscm-tasklog")
+router.register("notification-channels", views_notify.ChannelViewSet, basename="cscm-channel")
 router.register("schedules", views_ops.ScheduleViewSet, basename="cscm-schedule")
 
 urlpatterns = router.urls

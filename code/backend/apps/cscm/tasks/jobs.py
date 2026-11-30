@@ -258,10 +258,21 @@ def _alert(dedupe_type: str, object_type: str, object_id, level: str, title: str
         alert.save(update_fields=["repeat_count", "last_seen_at", "level", "title", "content", "update_time"])
         return alert
     seq = Alert.all_objects.filter(alert_no__startswith=f"A-{today}-").count() + 1
-    return Alert.objects.create(
+    alert = Alert.objects.create(
         alert_no=f"A-{today}-{seq:04d}", alert_type=dedupe_type, level=level,
         title=title, content=content, object_type=object_type, object_id=object_id or 0,
         dedupe_key=dedupe, status="OPEN", first_seen_at=now, last_seen_at=now)
+    # 首次创建即按路由规则推送（docs：重复出现只累加次数，不重复轰炸）
+    try:
+        from apps.cscm.tasks.framework import submit
+
+        submit("NOTIFICATION", f"告警通知 {alert.alert_no}",
+               params={"alertId": alert.id, "level": level,
+                       "subject": title, "body": content},
+               trigger="system")
+    except Exception:  # noqa: BLE001 通知投递失败不影响告警本身
+        pass
+    return alert
 
 
 def _resolve_alerts(dedupe_type: str, object_type: str, object_id, keep_types=("CERT_EXPIRED",)):
@@ -499,3 +510,23 @@ def _clean_retention():
     c4 = SslTask.objects.filter(task_status__in=("SUCCESS", "SKIPPED"),
                                 create_time__lt=cut(180)).delete()[0]
     return {"task_logs": c1, "health_checks": c2, "resolved_alerts": c3, "finished_tasks": c4}
+
+
+@shared_task(name="cscm.tasks.jobs.notification")
+def _notification(task_id: int):
+    task = _load(task_id)
+    if not task:
+        return
+    from apps.cscm.services.notify import notify_channels
+
+    params = task.params or {}
+    results = notify_channels(level=params.get("level", "INFO"),
+                              subject=params.get("subject", "CSCM 通知"),
+                              body=params.get("body", ""),
+                              alert_id=params.get("alertId"))
+    sent = [r for r in results if r["status"] == "SUCCESS"]
+    failed = [r for r in results if r["status"] == "FAILED"]
+    summary = f"已推送 {len(sent)} 个渠道" + (f"，失败 {len(failed)} 个：" + "、".join(f["channel"] for f in failed) if failed else "")
+    _finish(task, not failed, summary=summary,
+            error="；".join(f"{f['channel']}: {f['detail']}" for f in failed) or "",
+            error_code="NOTIFY.CHANNEL_FAILED" if failed else "")

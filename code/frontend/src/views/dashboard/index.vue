@@ -5,6 +5,7 @@ import PageShell from '@/components/PageShell.vue'
 import CardShell from '@/components/CardShell.vue'
 import { fmtTime } from '@/api/request'
 import { monitorApi } from '@/api/monitor'
+import ChartBox from '@/components/ChartBox.vue'
 import { serverApi } from '@/api/resource'
 import { taskStatusPill, taskStatusText } from '@/api/task'
 
@@ -15,7 +16,52 @@ const servers = ref<any[]>([])
 
 const abnormal = computed(() => (stat.value?.openAlerts || 0) + (stat.value?.failedTasks || 0))
 
-const statusPill = (v: string) => (v === 'ONLINE' ? 'pill-green' : v === 'OFFLINE' ? 'pill-red' : 'pill-gray')
+const AXIS = { axisLabel: { color: '#98a2b8', fontSize: 10 }, axisLine: { lineStyle: { color: '#e8ecf3' } }, axisTick: { show: false } }
+
+const trendOption = computed(() => ({
+  grid: { left: 30, right: 10, top: 24, bottom: 22 },
+  tooltip: { trigger: 'axis' },
+  xAxis: { type: 'category', data: (stat.value?.trend || []).map((t: any) => t.week), ...AXIS },
+  yAxis: { type: 'value', minInterval: 1, ...AXIS, splitLine: { lineStyle: { color: '#f0f3f8' } } },
+  series: [{
+    type: 'bar', barMaxWidth: 18, itemStyle: { borderRadius: [5, 5, 0, 0], color: '#3d63f5' },
+    data: (stat.value?.trend || []).map((t: any) => t.count),
+  }],
+}))
+
+const LEVEL_COLORS = ['#12b76a', '#f5a524', '#f97316', '#ef4444', '#e11d48']
+const LEVEL_NAMES = ['正常', '提醒', '警告', '严重警告', '已过期']
+
+const donutOption = computed(() => {
+  const levels = stat.value?.certs?.levels || {}
+  const data = LEVEL_NAMES.map((name, i) => ({ name, value: levels[['NORMAL', 'REMIND', 'WARN', 'CRITICAL', 'EXPIRED'][i]] || 0 }))
+    .filter((d) => d.value > 0)
+  return {
+    tooltip: { trigger: 'item' },
+    legend: { bottom: 0, icon: 'circle', itemWidth: 9, itemHeight: 9, textStyle: { color: '#596683', fontSize: 11 } },
+    series: [{
+      type: 'pie', radius: ['52%', '78%'], center: ['50%', '44%'],
+      itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+      label: { show: false }, data: data.map((d, i) => ({ ...d, itemStyle: { color: LEVEL_COLORS[i] } })),
+    }],
+  }
+})
+
+const barsOption = computed(() => {
+  const bars = stat.value?.taskBars || []
+  return {
+    grid: { left: 30, right: 10, top: 24, bottom: 22 },
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['成功', '失败'], top: 0, right: 0, icon: 'circle', itemWidth: 9, itemHeight: 9, textStyle: { color: '#596683', fontSize: 11 } },
+    xAxis: { type: 'category', data: bars.map((_: any, i: number) => { const d = new Date(Date.now() - (13 - i) * 86400000); return (d.getMonth() + 1) + '/' + d.getDate() }), ...AXIS },
+    yAxis: { type: 'value', minInterval: 1, ...AXIS, splitLine: { lineStyle: { color: '#f0f3f8' } } },
+    series: [
+      { name: '成功', type: 'bar', stack: 't', barMaxWidth: 16, itemStyle: { color: '#3d63f5', borderRadius: [0, 0, 0, 0] }, data: bars.map((b: any) => b[0]) },
+      { name: '失败', type: 'bar', stack: 't', barMaxWidth: 16, itemStyle: { color: '#f9736b', borderRadius: [5, 5, 0, 0] }, data: bars.map((b: any) => b[1]) },
+    ],
+  }
+})
+
 const taskPill = (s: string) =>
   s === 'SUCCESS' ? 'pill-green' : s === 'FAILED' ? 'pill-red' : s === 'RUNNING' ? 'pill-blue' : s === 'RETRYING' ? 'pill-amber' : 'pill-gray'
 
@@ -102,6 +148,26 @@ onMounted(load)
       </div>
     </div>
 
+    <!-- 图表行（原型 dash-charts）：到期趋势 / 状态分布 / 近 14 天任务执行 -->
+    <div class="grid dash-charts">
+      <CardShell title="证书到期趋势" icon="DataLine" sub="未来 13 周每周到期证书数量" flush>
+        <template #extra><a class="card-link" @click="router.push('/monitor/expiry')">到期监控 →</a></template>
+        <div class="chart-holder">
+          <ChartBox :option="trendOption" />
+        </div>
+      </CardShell>
+      <CardShell title="证书状态分布" icon="Postcard" sub="按到期预警级别" flush>
+        <div class="chart-holder">
+          <ChartBox :option="donutOption" />
+        </div>
+      </CardShell>
+      <CardShell title="近 14 天任务执行" icon="Operation" sub="成功 / 失败（ssl_task 统计）" flush>
+        <div class="chart-holder">
+          <ChartBox :option="barsOption" />
+        </div>
+      </CardShell>
+    </div>
+
     <!-- 底部三栏：服务器运行状态 / 最近任务 / 快捷入口 -->
     <div class="grid dash-bottom">
       <CardShell title="服务器运行状态" icon="Cpu" sub="每 5 分钟自动检测" flush>
@@ -115,7 +181,7 @@ onMounted(load)
               <div class="li-title">{{ s.serverName }}</div>
               <div class="li-desc mono">{{ s.host }}:{{ s.sshPort }}<template v-if="s.nginxVersion"> · Nginx v{{ s.nginxVersion }}</template></div>
             </div>
-            <span class="pill" :class="statusPill(s.sshStatus)"><span class="dot" />{{ s.sshStatus === 'ONLINE' ? '在线' : s.sshStatus === 'OFFLINE' ? '离线' : '未知' }}</span>
+            <span class="pill" :class="s.sshStatus === 'ONLINE' ? 'pill-green' : s.sshStatus === 'OFFLINE' ? 'pill-red' : 'pill-gray'"><span class="dot" />{{ s.sshStatus === 'ONLINE' ? '在线' : s.sshStatus === 'OFFLINE' ? '离线' : '未知' }}</span>
           </div>
           <div v-if="!servers.length" class="tbl-empty" style="padding: 30px 0">暂无服务器</div>
         </div>
