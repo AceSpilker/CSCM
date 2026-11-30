@@ -29,7 +29,7 @@ CMD_SWITCH = ("ln -sfn '{base}/{domain}/releases/{version}' '{base}/{domain}/rel
 CMD_SWITCH_BACK = ("ln -sfn '{base}/{domain}/releases/{prev}' '{base}/{domain}/releases/.tmp-rb' && "
                    "mv -Tf '{base}/{domain}/releases/.tmp-rb' '{base}/{domain}/current'")
 CMD_NGINX_TEST = "{nginx} -t"
-CMD_NGINX_RELOAD = "{nginx} -s reload 2>/dev/null || systemctl reload nginx"
+CMD_NGINX_RELOAD = "{nginx} -s reload 2>&1 || systemctl reload nginx 2>&1; echo RELOAD_EXIT:$?"
 CMD_KEEP_RELEASES = ("ls -1 '{base}/{domain}/releases' | grep -v current | sort | head -n -5 | "
                      "while read v; do rm -rf '{base}/{domain}/releases/'\"$v\"; done")
 
@@ -193,9 +193,15 @@ def run_deploy(task: SslTask) -> dict:
         # ---- 7 SWITCH_CURRENT（原子软链替换）
         step_run("SWITCH_CURRENT", lambda: run_command(client, _fmt(CMD_SWITCH, **ctx)) or f"current → {deployment.release_version}", progress=72)
 
-        # ---- 8 NGINX_TEST
+        # ---- 8 NGINX_TEST（失败判定：必须出现成功标志，任何 not found / error 都算失败）
         try:
-            step_run("NGINX_TEST", lambda: run_command(client, _fmt(CMD_NGINX_TEST, nginx=server.nginx_path)) or "syntax ok", progress=80)
+            def do_nginx_test():
+                out = run_command(client, _fmt(CMD_NGINX_TEST, nginx=server.nginx_path))
+                if "syntax is ok" not in out and "test is successful" not in out:
+                    raise ValueError(out or "nginx -t 未通过（无输出）")
+                return out or "syntax ok"
+
+            step_run("NGINX_TEST", do_nginx_test, progress=80)
             deployment.nginx_check_status = "PASS"
         except DeployStepError as exc:
             deployment.nginx_check_status = "FAIL"
@@ -203,9 +209,15 @@ def run_deploy(task: SslTask) -> dict:
             _rollback(client, session, base, domain, deployment.prev_version, server, task)
             return _finish_rolled_back(deployment, cert, task, reason=str(exc))
 
-        # ---- 9 RELOAD
+        # ---- 9 RELOAD（以 RELOAD_EXIT 退出码为准）
         try:
-            step_run("RELOAD", lambda: run_command(client, _fmt(CMD_NGINX_RELOAD, nginx=server.nginx_path)) or "reloaded", progress=88)
+            def do_reload():
+                out = run_command(client, _fmt(CMD_NGINX_RELOAD, nginx=server.nginx_path))
+                if "RELOAD_EXIT:0" not in out:
+                    raise ValueError(out or "reload 退出码非 0")
+                return "reloaded"
+
+            step_run("RELOAD", do_reload, progress=88)
             deployment.health_check_status = "PENDING"
         except DeployStepError as exc:
             deployment.error_message = f"RELOAD：{exc}"
@@ -372,7 +384,7 @@ def health_check(host: str, domain: str, expected_fingerprint: str, connectivity
                  port: int = 443, timeout: int = 8) -> tuple[bool, str]:
     """中央服务器发起 HTTPS 探测（docs：握手成功 + HTTP<500 + 指纹一致；CDN 场景可仅连通性）。"""
     try:
-        ctx = ssl.create_default_context()
+        ctx = (ssl._create_unverified_context() if connectivity_only else ssl.create_default_context())
         with socket.create_connection((host, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls:
                 der = tls.getpeercert(binary_form=True)

@@ -269,3 +269,27 @@ Traceback (most recent call last):
 NameError: name '_now' is not defined
 2026-11-30 19:25:39,495 ERROR [-] django.request Internal Server Error: /api/v1/notification-channels/1/test/
 2026-11-30 19:25:39,496 ERROR [-] django.server "POST /api/v1/notification-channels/1/test/ HTTP/1.1" 500 83
+2026-11-30 19:57:35,211 ERROR [dff7137dae624d5e] django.request unhandled API exception
+Traceback (most recent call last):
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/rest_framework/views.py", line 512, in dispatch
+    response = handler(request, *args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/views_resource.py", line 122, in test
+    result = check_server(server)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 97, in check_server
+    client, cred = _connect(server)
+                   ^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 52, in _connect
+    client.connect(server.host, port=server.ssh_port, username=server.ssh_username,
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/.venv/lib/python3.12/site-packages/paramiko/client.py", line 448, in connect
+    self._policy.missing_host_key(
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 30, in missing_host_key
+    actual = _fingerprint(key)
+             ^^^^^^^^^^^^^^^^^
+  File "/Users/mrlin/ZCodeProject/CSCM/code/backend/apps/cscm/services/ssh.py", line 38, in _fingerprint
+    return "SHA256:" + key.get_foundation().rstrip("=")
+                       ^^^^^^^^^^^^^^^^^^
+AttributeError: 'Ed25519Key' object has no attribute 'get_foundation'
+2026-11-30 19:57:35,242 ERROR [-] django.request Internal Server Error: /api/v1/servers/9/test/
+2026-11-30 19:57:35,243 ERROR [-] django.server "POST /api/v1/servers/9/test/ HTTP/1.1" 500 83

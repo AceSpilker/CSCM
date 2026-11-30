@@ -1,0 +1,17 @@
+ 
+ -------------- celery@MrLindeMac-mini.local v5.7.0 (collider)
+--- ***** ----- 
+-- ******* ---- macOS-15.8.2-arm64-arm-64bit 2026-11-30 20:13:38
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         cscm:0x1051e3500
+- ** ---------- .> transport:   redis://:**@192.168.5.88:6379/9
+- ** ---------- .> results:     
+- *** --- * --- .> concurrency: 2 (prefork)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> default          exchange=default(direct) key=default
+                .> heavy            exchange=default(direct) key=heavy
+                .> io               exchange=default(direct) key=io
+

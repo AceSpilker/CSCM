@@ -16,7 +16,7 @@ from apps.cscm.models import SshCredential, Server
 # 白名单命令模板（docs/backend.html ssh：不允许通过 Web API 执行任意远程命令）
 CMD_NGINX_TEST = "{nginx} -t"
 CMD_NGINX_VERSION = "{nginx} -v 2>&1"
-CMD_DISK_USAGE = "df -PB1 {path} | tail -1"
+CMD_DISK_USAGE = "df -P {path} | tail -1"          # busybox/优雅兼容：-P POSIX 块（1K）
 CMD_DIR_STAT = "stat -c '%U %G %a' {path} 2>/dev/null || echo '__MISSING__'"
 
 
@@ -35,7 +35,11 @@ class _HostKeyPolicy(paramiko.MissingHostKeyPolicy):
 
 
 def _fingerprint(key) -> str:
-    return "SHA256:" + key.get_foundation().rstrip("=")
+    # SSH 标准指纹：SHA256(公钥 wire blob) 再 base64（等价 ssh-keygen -lf）
+    import base64 as _b64
+    import hashlib as _hashlib
+
+    return "SHA256:" + _b64.b64encode(_hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
 
 
 def _connect(server: Server) -> tuple[paramiko.SSHClient, SshCredential]:
@@ -48,10 +52,15 @@ def _connect(server: Server) -> tuple[paramiko.SSHClient, SshCredential]:
     pkey = _load_key(private_key, passphrase)
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(_HostKeyPolicy(server.host_key_fingerprint))
+    # 按登记的 host_key_type 锁定协商算法：服务器可能同时提供 ed25519 / rsa key，
+    # 若协商出未登记的那把，指纹必然对不上（docs：指纹校验必须针对确认过的那把）
+    kwargs = {}
+    if server.host_key_type and 'rsa' not in server.host_key_type:
+        kwargs['disabled_algorithms'] = {'keys': ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']}
     try:
         client.connect(server.host, port=server.ssh_port, username=server.ssh_username,
                        pkey=pkey, timeout=10, banner_timeout=10, auth_timeout=10,
-                       allow_agent=False, look_for_keys=False)
+                       allow_agent=False, look_for_keys=False, **kwargs)
     except paramiko.AuthenticationException as exc:
         raise err(*SSH_AUTH_FAILED, message="SSH 认证失败：私钥或用户名不正确") from exc
     except (paramiko.SSHException, socket.error, OSError) as exc:
@@ -119,9 +128,9 @@ def check_server(server: Server) -> dict:
                 break
         disk = _exec(client, CMD_DISK_USAGE.format(path=server.ssl_base_path))
         parts = disk.split()
-        if len(parts) >= 2 and parts[1].isdigit():
-            total_gb = int(int(parts[1]) / 1024 ** 3) or 1
-            used_gb = int(int(parts[0]) / 1024 ** 3)
+        if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+            total_gb = max(1, int(parts[1]) // 1024 ** 2)
+            used_gb = int(parts[2]) // 1024 ** 2
             server.disk_total_gb, server.disk_used_gb = total_gb, used_gb
         stat = _exec(client, CMD_DIR_STAT.format(path=server.ssl_base_path))
         server.dir_perm_status = "UNKNOWN" if "__MISSING__" in stat else ("OK" if stat.split()[-1:] and stat.split()[-1][0] in "75" else "WARN")

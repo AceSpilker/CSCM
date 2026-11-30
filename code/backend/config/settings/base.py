@@ -143,6 +143,7 @@ SPECTACULAR_SETTINGS = {
 }
 
 # ---- Celery（docs/backend.html：heavy / io / default，结果后端 django-db）----
+CELERY_IMPORTS = ("apps.cscm.tasks.jobs",)
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", REDIS_URL)
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_TASK_TRACK_STARTED = True
