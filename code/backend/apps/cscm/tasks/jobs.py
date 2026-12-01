@@ -128,7 +128,7 @@ def _cert_deploy(task_id: int):
     except ValueError as exc:
         append_log(task.id, f"部署失败：{str(exc)[:400]}", level="ERROR")
         _finish(task, False, error=str(exc)[:800],
-                error_code="CERT.DEPLOY_FAILED", data=None)
+                error_code="CERT.DEPLOY_FAILED")
     except Exception as exc:  # noqa: BLE001
         logger.exception("cert_deploy failed")
         append_log(task.id, f"部署异常：{str(exc)[:400]}", level="ERROR")
