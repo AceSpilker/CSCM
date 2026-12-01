@@ -1,0 +1,67 @@
+# CSCM 中央服务器（docs/deployment.html）：NAS 测试环境
+# 数据服务不复用容器：MySQL / Redis 直接连 NAS 共享实例（192.168.5.88）。
+# 启动：cp env.nas.example .env && vim .env && docker compose up -d
+name: cscm
+
+x-backend-base: &backend-base
+  image: cscm-backend:latest
+  env_file: .env
+  restart: unless-stopped
+  volumes:
+    - keys:/etc/cscm/keys
+    - certbot:/var/lib/cscm/letsencrypt
+    - backup:/var/lib/cscm/backup
+  depends_on: []
+
+services:
+  backend:
+    <<: *backend-base
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --threads 2 --timeout 120 --access-logfile -
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker-heavy:
+    <<: *backend-base
+    command: celery -A config worker -Q heavy --concurrency=2 -l info
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  worker-io:
+    <<: *backend-base
+    command: celery -A config worker -Q io --concurrency=2 -l info
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  worker-default:
+    <<: *backend-base
+    command: celery -A config worker -Q default --concurrency=2 -l info
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  beat:
+    <<: *backend-base
+    command: celery -A config beat -l info   # DatabaseScheduler（base.py CELERY_BEAT_SCHEDULER）
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  nginx:
+    image: cscm-frontend:latest
+    restart: unless-stopped
+    ports:
+      - "${CSCM_HTTP_PORT:-8090}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  keys:       # CSCM_MASTER_KEY_FILE 所在目录（docs：主密钥离线备份）
+  certbot:    # Certbot lineage / 账户 / hooks
+  backup:     # 每日备份

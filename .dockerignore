@@ -1,0 +1,11 @@
+# 前端镜像构建上下文 = 仓库根（deploy/frontend.Dockerfile 中 COPY code/frontend 与 deploy/nginx.conf）
+code/backend
+docs
+prototype
+deploy/out
+deploy/.env
+.git
+code/frontend/node_modules
+code/frontend/dist
+*.tar.gz
+**/__pycache__

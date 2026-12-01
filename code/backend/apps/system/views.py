@@ -512,7 +512,10 @@ def system_status(request):
     last = SslTask.objects.filter(trigger_type="scheduled").order_by("-id").first()
     out["beatLastRun"] = lt(last.create_time).strftime("%Y-%m-%d %H:%M") if last else None
     try:
-        res = subprocess.run(["certbot", "--version"], capture_output=True, text=True, timeout=3)
+        import os
+
+        certbot_bin = os.environ.get("CSCM_CERTBOT_BIN", "certbot")
+        res = subprocess.run([certbot_bin, "--version"], capture_output=True, text=True, timeout=3)
         out["certbotVersion"] = (res.stdout.strip().replace("certbot ", "") or None) if res.returncode == 0 else None
     except Exception:  # noqa: BLE001
         out["certbotVersion"] = None
