@@ -107,6 +107,25 @@ def _record_provider_map(hooks_dir, domain_names: list[str], provider_id: int) -
     path.write_text(json.dumps(mapping, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _sync_certificate_domains(cert: Certificate, domain_names: list[str], primary: str, log) -> None:
+    """同步证书 ↔ 域名关联：软删行复活（all_objects 命中后置 del_flag=0），避免唯一键 1062；未再关联的软删/有效行清理。"""
+    keep_ids = []
+    for name in domain_names:
+        domain_row = Domain.objects.filter(domain_name=name).first()
+        if domain_row is None:
+            log(f"SAN {name} 未登记为平台域名，跳过关联（仅记录在证书详情）", level="WARN")
+            continue
+        is_primary = name == primary
+        cd = CertificateDomain.all_objects.filter(certificate_id=cert.id, domain_id=domain_row.id).first()
+        if cd is None:
+            cd = CertificateDomain(certificate_id=cert.id, domain_id=domain_row.id)
+        cd.is_primary, cd.del_flag = is_primary, False
+        cd.save()
+        keep_ids.append(cd.id)
+    (CertificateDomain.objects.filter(certificate_id=cert.id)
+     .exclude(id__in=keep_ids).delete())
+
+
 def domain_occupied(domain_id: int, exclude_cert_id: int | None = None) -> bool:
     """域名是否已被未归档证书覆盖（docs/database.html：CertificateDomain.certificate_id 为普通 ID 字段，
     不能用关联式查询；占用的证书 = CertificateDomain → Certificate 状态非 ARCHIVED）。
@@ -234,16 +253,7 @@ def issue(task: SslTask):
             cert.auto_deploy = params.get("autoDeploy", True) is not False
             cert.save()
             primary = meta["primary_domain"]
-            keep_ids = []
-            for name in meta["domains"]:
-                domain_row = Domain.objects.filter(domain_name=name).first()
-                if domain_row is None:
-                    log(f"SAN {name} 未登记为平台域名，跳过关联（仅记录在证书详情）", level="WARN")
-                    continue
-                cd, _ = CertificateDomain.objects.update_or_create(
-                    certificate_id=cert.id, domain_id=domain_row.id, defaults={"is_primary": name == primary})
-                keep_ids.append(cd.id)
-            CertificateDomain.objects.filter(certificate_id=cert.id).exclude(id__in=keep_ids).delete()
+            _sync_certificate_domains(cert, meta["domains"], meta["primary_domain"], log)
             log(f"证书已入库：{cert.certificate_name}（id={cert.id}，{environment}）")
 
         return {"certificateId": cert.id, "notAfter": meta["not_after"].strftime("%Y-%m-%d")}

@@ -286,9 +286,14 @@ class CertificateViewSet(viewsets.ViewSet):
         c.auto_renew, c.auto_deploy = False, False
         c.expiry_level = ""
         c.save(update_fields=["status", "auto_renew", "auto_deploy", "expiry_level", "update_time"])
-        # 释放域名占用：关联行逻辑删除（docs/database.html：随证书归档一起置 1，禁止物理 delete）
+        # 释放域名占用：关联行逻辑删除（docs/database.html：随证书归档一起置 1，禁止物理 delete），
+        # 并按「唯一键改写」规则把 certificate_id 取负释放 (certificate_id, domain_id) 唯一对（原值取绝对值可还原）
         for cd in CertificateDomain.objects.filter(certificate_id=c.id):
-            cd.mark_deleted(getattr(request.user, "id", None))
+            cd.certificate_id = -abs(cd.certificate_id or 0)
+            cd.del_flag = True
+            if getattr(request.user, "id", None) is not None:
+                cd.update_by = request.user.id
+            cd.save(update_fields=["certificate_id", "del_flag", "update_by", "update_time"])
         return Response(ok({"cancelledTasks": cancelled, "releasedDomains": CertificateDomain.all_objects.filter(certificate_id=c.id, del_flag=True).count()}, "CERT.ARCHIVED"))
 
     def destroy(self, request, pk=None):

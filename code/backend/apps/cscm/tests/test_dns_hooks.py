@@ -105,3 +105,46 @@ def test_domain_occupied_matches_non_archived_only(server):
     cert.status = "ARCHIVED"
     cert.save(update_fields=["status", "update_time"])
     assert domain_occupied(d.id) is False
+
+
+@pytest.mark.django_db
+def test_sync_certificate_domains_revives_soft_deleted_row(server):
+    """回归：归档后同 lineage 重签，关联行软删（del_flag=1）仍在唯一键内——upsert 必须复活而不是 INSERT（1062）。"""
+    from apps.cscm.models import Certificate, CertificateDomain, DnsProvider, Domain
+    from apps.cscm.services.issue import _sync_certificate_domains
+
+    p = DnsProvider.objects.create(provider_name="cf3", provider_type="cloudflare", strategy="certbot_plugin",
+                                   zone_name="example.com", auth_type="token", credential_ciphertext="{}")
+    d = Domain.objects.create(domain_name="rev.example.com", server_id=server.id, dns_provider_id=p.id)
+    cert = Certificate.objects.create(certificate_name="c2", lineage_name="rev.example.com",
+                                      primary_domain="rev.example.com", server_id=server.id,
+                                      acme_environment="staging", status="ARCHIVED", expiry_level="")
+    # 当前归档形态：del_flag=1、certificate_id 保持正值——软删行仍占唯一键 (cert, domain)，upsert 必须复活它
+    cd = CertificateDomain.objects.create(certificate_id=cert.id, domain_id=d.id, is_primary=True)
+    cd.del_flag = True
+    cd.save(update_fields=["del_flag", "update_time"])
+    logs = []
+    _sync_certificate_domains(cert, ["rev.example.com"], "rev.example.com", lambda m, level="INFO": logs.append(m))
+    cert.refresh_from_db()
+    cd.refresh_from_db()
+    assert cd.del_flag is False and cd.is_primary is True and cd.certificate_id == cert.id
+    assert CertificateDomain.objects.filter(certificate_id=cert.id, del_flag=False).count() == 1
+
+
+@pytest.mark.django_db
+def test_sync_certificate_domains_legacy_negated_row(server):
+    """旧归档形态（certificate_id 取负）：upsert 新建正键行，旧负值行保留为历史记录，不产生唯一键冲突。"""
+    from apps.cscm.models import Certificate, CertificateDomain, DnsProvider, Domain
+    from apps.cscm.services.issue import _sync_certificate_domains
+
+    p = DnsProvider.objects.create(provider_name="cf4", provider_type="cloudflare", strategy="certbot_plugin",
+                                   zone_name="example.com", auth_type="token", credential_ciphertext="{}")
+    d = Domain.objects.create(domain_name="legacy.example.com", server_id=server.id, dns_provider_id=p.id)
+    cert = Certificate.objects.create(certificate_name="c3", lineage_name="legacy.example.com",
+                                      primary_domain="legacy.example.com", server_id=server.id,
+                                      acme_environment="staging", status="ARCHIVED", expiry_level="")
+    CertificateDomain.objects.create(certificate_id=-cert.id, domain_id=d.id, del_flag=True)
+    logs = []
+    _sync_certificate_domains(cert, ["legacy.example.com"], "legacy.example.com", lambda m, level="INFO": logs.append(m))
+    assert CertificateDomain.objects.filter(certificate_id=cert.id, domain_id=d.id, del_flag=False).exists()
+    assert CertificateDomain.all_objects.filter(certificate_id=-cert.id, del_flag=True).exists()
