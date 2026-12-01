@@ -100,6 +100,15 @@ def _record_provider_map(hooks_dir, domain_names: list[str], provider_id: int) -
     path.write_text(json.dumps(mapping, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def domain_occupied(domain_id: int) -> bool:
+    """域名是否已被未归档证书覆盖（docs/database.html：CertificateDomain.certificate_id 为普通 ID 字段，
+    不能用关联式查询；占用的证书 = CertificateDomain → Certificate 状态非 ARCHIVED）。"""
+    archived = Certificate.objects.filter(status="ARCHIVED").values("id")
+    return (CertificateDomain.objects
+            .filter(domain_id=domain_id)
+            .exclude(certificate_id__in=archived).exists())
+
+
 def next_lineage_name(primary: str) -> str:
     """lineage 名 = 主域名（Certbot --cert-name 与 lineage 目录一一对应）。"""
     return primary
@@ -178,10 +187,7 @@ def issue(task: SslTask):
                 domain_row = Domain.objects.filter(domain_name=name).first()
                 if domain_row is not None:
                     locked = Domain.objects.select_for_update().filter(id=domain_row.id).first()
-                    occupied = (CertificateDomain.objects
-                                .filter(domain_id=locked.id)
-                                .exclude(certificate__status="ARCHIVED").exists())
-                    if occupied:
+                    if domain_occupied(locked.id):
                         raise err(*DOMAIN_ALREADY_COVERED, data={"domain": name})
             now = timezone.now()
             display = (params.get("certificateName") or "").strip() or f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）"

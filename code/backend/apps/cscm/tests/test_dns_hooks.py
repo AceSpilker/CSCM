@@ -2,6 +2,9 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
+from apps.cscm.models import DnsProvider
 from apps.cscm.services import dns_hooks
 from apps.cscm.services.certbot import build_manual_issue_command
 
@@ -81,3 +84,24 @@ def test_issue_command_email_fallback():
     plugin_no_email = build_issue_command(domains=["a.com"], cert_name="a.com", email="", staging=False,
                                           dns_plugin="dns-cloudflare", ini_path="/tmp/cred.ini")
     assert "--register-unsafely-without-email" in plugin_no_email and "-m" not in plugin_no_email
+
+
+@pytest.mark.django_db
+def test_domain_occupied_matches_non_archived_only(server):
+    """回归：占用判断用 certificate_id__in（项目无 certificate 关联名），ARCHIVED 证书不算占用。"""
+    from apps.cscm.models import Certificate, CertificateDomain, Domain
+    from apps.cscm.services.issue import domain_occupied
+
+    d = Domain.objects.create(domain_name="occ.example.com", server_id=server.id,
+                              dns_provider_id=DnsProvider.objects.create(
+                                  provider_name="cf2", provider_type="cloudflare", strategy="certbot_plugin",
+                                  zone_name="example.com", auth_type="token", credential_ciphertext="{}").id)
+    cert = Certificate.objects.create(certificate_name="c1", lineage_name="occ.example.com",
+                                      primary_domain="occ.example.com", server_id=server.id,
+                                      acme_environment="staging", status="ACTIVE", expiry_level="NORMAL")
+    CertificateDomain.objects.create(certificate_id=cert.id, domain_id=d.id, is_primary=True)
+    assert domain_occupied(d.id) is True
+
+    cert.status = "ARCHIVED"
+    cert.save(update_fields=["status", "update_time"])
+    assert domain_occupied(d.id) is False
