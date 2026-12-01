@@ -107,13 +107,17 @@ def _record_provider_map(hooks_dir, domain_names: list[str], provider_id: int) -
     path.write_text(json.dumps(mapping, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def domain_occupied(domain_id: int) -> bool:
+def domain_occupied(domain_id: int, exclude_cert_id: int | None = None) -> bool:
     """域名是否已被未归档证书覆盖（docs/database.html：CertificateDomain.certificate_id 为普通 ID 字段，
-    不能用关联式查询；占用的证书 = CertificateDomain → Certificate 状态非 ARCHIVED）。"""
+    不能用关联式查询；占用的证书 = CertificateDomain → Certificate 状态非 ARCHIVED）。
+    exclude_cert_id：同 lineage 重签时排除证书自身，避免「被自己占用」。"""
     archived = Certificate.objects.filter(status="ARCHIVED").values("id")
-    return (CertificateDomain.objects
-            .filter(domain_id=domain_id)
-            .exclude(certificate_id__in=archived).exists())
+    qs = (CertificateDomain.objects
+          .filter(domain_id=domain_id)
+          .exclude(certificate_id__in=archived))
+    if exclude_cert_id:
+        qs = qs.exclude(certificate_id=exclude_cert_id)
+    return qs.exists()
 
 
 def next_lineage_name(primary: str) -> str:
@@ -152,6 +156,10 @@ def issue(task: SslTask):
 
     strategy = ADAPTERS.get(provider.provider_type, {}).get("strategy")
     cleanup = lambda: None  # noqa: E731  两类通道各自的资源清理
+    # 同 lineage 重签（换环境 Staging → Production / 人工强制）：certbot 对已有 lineage 默认直接跳过，
+    # 必须 --force-renewal（docs/workflows 手动续期与强制续期：生产限速由预检与向导确认提示）
+    existing = Certificate.all_objects.filter(lineage_name=names[0]).first()
+    force = bool(params.get("forceRenewal")) or bool(existing and existing.acme_environment != environment)
     if strategy == "manual_hook":
         # ---- 策略 B（docs/workflows）：certbot --manual + dns-auth/dns-cleanup Hook（阿里云内置适配器）
         if not hook_ready(provider.provider_type):
@@ -160,7 +168,7 @@ def issue(task: SslTask):
         _record_provider_map(hooks_dir, names, provider.id)   # 续期时 Hook 按域名自查服务商，不依赖任务环境
         cmd = build_manual_issue_command(
             domains=names, cert_name=names[0], email=email, staging=(environment == "staging"),
-            auth_hook=str(auth_hook), cleanup_hook=str(cleanup_hook))
+            auth_hook=str(auth_hook), cleanup_hook=str(cleanup_hook), force_renewal=force)
         # subprocess 的 env 是整体替换：必须继承当前进程环境（Hook 里的 manage.py 需要全部 Django/DB 配置）
         extra_env = {**os.environ, "CSCM_DNS_PROVIDER_ID": str(provider.id)}
         log(f"DNS-01 走内置 Hook 适配器（{provider.provider_type}）：certbot --manual + dns-auth/dns-cleanup")
@@ -170,7 +178,7 @@ def issue(task: SslTask):
         cmd = build_issue_command(
             domains=names, cert_name=names[0], email=email,
             staging=(environment == "staging"), dns_plugin=plugin, ini_path=ini_path,
-            propagation_seconds=provider.propagation_seconds or 60)
+            propagation_seconds=provider.propagation_seconds or 60, force_renewal=force)
         extra_env = None
         log(f"DNS 凭证已写入临时 INI（{provider.provider_type} → {plugin}）")
     try:
@@ -181,6 +189,14 @@ def issue(task: SslTask):
             tail = "\n".join(output.splitlines()[-8:])
             raise ValueError(f"certbot 退出码 {code}，输出末段：\n{tail}")
         log("certbot 执行成功")
+        if "Certificate not yet due for renewal" in output or "Certificate not yet due" in output:
+            # 未带 --force-renewal 且 lineage 有效：certbot 直接跳过（docs/workflows：未到续期窗口 → SKIPPED）
+            append_log(task.id, "lineage 已存在且未到续期窗口，certbot 跳过签发（换环境重签请使用强制续期或重新申请并选目标环境）", level="WARN")
+            from apps.cscm.tasks.jobs import _finish   # 延迟导入避免 services ↔ tasks 循环依赖
+
+            _finish(task, True, final_status="SKIPPED", summary="未到续期窗口，certbot 跳过签发（已有有效证书）")
+            return {"certificateId": (Certificate.all_objects.filter(lineage_name=names[0]).first() or Certificate()).id,
+                    "notAfter": "", "skipped": True}
 
         # ---- 5 解析证书（certbot 输出 fullchain 路径；live/<name>/cert.pem 为叶证书）
         cert_pem = (lineage_dir(names[0]) / "cert.pem").read_text()
@@ -188,39 +204,47 @@ def issue(task: SslTask):
         log(f"证书解析：CN={meta['subject_cn']} SAN={len(meta['domains'])} 个 · "
             f"到期 {meta['not_after']:%Y-%m-%d} · {meta['key_type']}")
 
-        # ---- 6 落库（域名行锁内校验唯一，docs/database.html）
+        # ---- 6 落库（域名行锁内校验唯一，docs/database.html）；同 lineage 重签时更新既有记录而非插入
         with transaction.atomic():
             for name in meta["domains"]:
                 domain_row = Domain.objects.filter(domain_name=name).first()
                 if domain_row is not None:
                     locked = Domain.objects.select_for_update().filter(id=domain_row.id).first()
-                    if domain_occupied(locked.id):
+                    if domain_occupied(locked.id, exclude_cert_id=existing.id):
                         raise err(*DOMAIN_ALREADY_COVERED, data={"domain": name})
             now = timezone.now()
             display = (params.get("certificateName") or "").strip() or f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）"
-            cert = Certificate(
-                certificate_name=display[:128],
-                lineage_name=names[0], primary_domain=meta["primary_domain"],
-                server_id=server.id, acme_environment=environment,
-                issuer=meta["issuer"], serial_number=meta["serial"],
-                fingerprint_sha256=meta["fingerprint"], key_type=meta["key_type"],
-                signature_algorithm=meta.get("signature_algorithm", ""),
-                not_before=meta["not_before"], not_after=meta["not_after"],
-                status="ACTIVE", expiry_level="NORMAL",
-                acme_email=email or "",
-                auto_renew=params.get("autoRenew", True) is not False,
-                auto_deploy=params.get("autoDeploy", True) is not False,
-            )
+            cert = existing   # lineage 唯一：重签 = 更新同一行（换环境 / 元数据刷新），否则新建
+            if cert is None:
+                cert = Certificate(lineage_name=names[0])
+            cert.certificate_name = display[:128]
+            cert.primary_domain = meta["primary_domain"]
+            cert.server_id = server.id
+            cert.acme_environment = environment
+            cert.issuer = meta["issuer"]
+            cert.serial_number = meta["serial"]
+            cert.fingerprint_sha256 = meta["fingerprint"]
+            cert.key_type = meta["key_type"]
+            cert.signature_algorithm = meta.get("signature_algorithm", "")
+            cert.not_before, cert.not_after = meta["not_before"], meta["not_after"]
+            cert.status, cert.expiry_level = "ACTIVE", "NORMAL"
+            cert.error_message = ""
+            cert.acme_email = email or cert.acme_email or ""
+            cert.auto_renew = params.get("autoRenew", True) is not False
+            cert.auto_deploy = params.get("autoDeploy", True) is not False
             cert.save()
             primary = meta["primary_domain"]
+            keep_ids = []
             for name in meta["domains"]:
                 domain_row = Domain.objects.filter(domain_name=name).first()
                 if domain_row is None:
                     log(f"SAN {name} 未登记为平台域名，跳过关联（仅记录在证书详情）", level="WARN")
                     continue
-                CertificateDomain.objects.create(
-                    certificate_id=cert.id, domain_id=domain_row.id, is_primary=(name == primary))
-            log(f"证书已入库：{cert.certificate_name}（id={cert.id}）")
+                cd, _ = CertificateDomain.objects.update_or_create(
+                    certificate_id=cert.id, domain_id=domain_row.id, defaults={"is_primary": name == primary})
+                keep_ids.append(cd.id)
+            CertificateDomain.objects.filter(certificate_id=cert.id).exclude(id__in=keep_ids).delete()
+            log(f"证书已入库：{cert.certificate_name}（id={cert.id}，{environment}）")
 
         return {"certificateId": cert.id, "notAfter": meta["not_after"].strftime("%Y-%m-%d")}
     finally:

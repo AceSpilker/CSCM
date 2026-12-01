@@ -33,11 +33,14 @@ def config_dirs() -> tuple[str, str, str]:
 
 def build_issue_command(*, domains: list[str], cert_name: str, email: str, staging: bool,
                         dns_plugin: str | None = None, ini_path: str | None = None,
-                        propagation_seconds: int = 60) -> list[str]:
+                        propagation_seconds: int = 60, force_renewal: bool = False) -> list[str]:
     cmd = [certbot_bin(), "certonly", "--non-interactive", "--agree-tos",
            "--cert-name", cert_name,
            "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2],
            "--expand", "--keep-until-expiring"]
+    if force_renewal:
+        # lineage 已存在（如 Staging → Production 换环境重签 / 人工强制）：--keep-until-expiring 会直接跳过
+        cmd.append("--force-renewal")
     # ACME 账户邮箱：未配置时按 certbot 规范无邮箱注册，不伪造地址（LE 会拒绝 admin@*.local 之类假邮箱）
     cmd += ["-m", email] if (email or "").strip() else ["--register-unsafely-without-email"]
     if staging:
@@ -52,7 +55,7 @@ def build_issue_command(*, domains: list[str], cert_name: str, email: str, stagi
 
 
 def build_manual_issue_command(*, domains: list[str], cert_name: str, email: str, staging: bool,
-                               auth_hook: str, cleanup_hook: str) -> list[str]:
+                               auth_hook: str, cleanup_hook: str, force_renewal: bool = False) -> list[str]:
     """策略 B（内置 Hook 适配器）：certbot --manual + 平台的 dns-auth / dns-cleanup Hook 脚本。
 
     TXT 的创建 / 等待传播 / 清理由 Hook 内完成（docs/workflows 策略 B）；服务商经环境变量
@@ -63,6 +66,8 @@ def build_manual_issue_command(*, domains: list[str], cert_name: str, email: str
            "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2],
            "--expand", "--keep-until-expiring", "--preferred-challenges", "dns-01",
            "--manual", "--manual-auth-hook", auth_hook, "--manual-cleanup-hook", cleanup_hook]
+    if force_renewal:
+        cmd.append("--force-renewal")   # lineage 已存在时避免 certbot「未到续期窗口」直接跳过
     cmd += ["-m", email] if (email or "").strip() else ["--register-unsafely-without-email"]
     if staging:
         cmd.append("--staging")
