@@ -119,7 +119,7 @@ function openEdit() {
 async function saveEdit() {
   edit.saving = true
   try {
-    await serverApi.update(server.value.id, { nginxPath: edit.nginxPath, sslBasePath: edit.sslBasePath, remark: edit.remark })
+    await serverApi.update(server.value.id, { nginxPath: edit.nginxPath, sslBasePath: edit.sslBasePath, httpsPort: edit.httpsPort, remark: edit.remark })
     more.edit = false
     toast.success('服务器已更新', server.value.serverName)
     await load()
@@ -259,6 +259,8 @@ onMounted(load)
     <Modal v-model="more.edit" :title="`编辑服务器：${server.serverName}`" width="w-sm" sub="名称 / 地址 / 凭证 / Host Key 请在服务器列表中修改">
       <div class="form-grid" style="grid-template-columns: minmax(0, 1fr)">
         <div class="field"><label>Nginx 可执行文件</label><input v-model="edit.nginxPath" class="finput mono" /></div>
+        <div class="field"><label>HTTPS 端口</label><input v-model.number="edit.httpsPort" class="finput" type="number" min="1" max="65535" />
+          <div class="hint">健康检查探测端口（业务 nginx 非 443 时必填，如 9443）</div></div>
         <div class="field"><label>证书部署目录</label><input v-model="edit.sslBasePath" class="finput mono" /></div>
         <div class="field"><label>备注</label><textarea v-model="edit.remark" class="ftextarea" /></div>
       </div>
