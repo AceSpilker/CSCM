@@ -192,7 +192,7 @@ onMounted(load)
         </div>
         <div class="tab-scroll">
           <template v-if="feed === 'deploy'">
-            <div class="tl" style="padding: 14px 18px 6px">
+            <div class="tl" style="padding: 14px 18px 6px; --tl-indent: 18px">
               <div v-for="x in d?.recentDeployments || []" :key="x.id" class="tl-item" :class="x.deployStatus === 'SUCCESS' ? 'ok' : x.deployStatus === 'ROLLED_BACK' ? 'warn' : 'fail'" @click="router.push('/cert/deployments')">
                 <div class="tl-time">{{ x.deployTime }}</div>
                 <div class="tl-title">{{ x.certName }} → {{ x.serverName }}</div>

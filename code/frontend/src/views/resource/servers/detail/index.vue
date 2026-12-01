@@ -231,7 +231,7 @@ onMounted(load)
           <button class="btn btn-block mt" type="button" @click="fullCheck"><CIcon name="activity" />立即检测</button>
         </CardShell>
         <CardShell title="最近部署" icon="layers" link="部署记录" @go="router.push('/cert/deployments')" flush>
-          <div v-if="rel.deployments.length" class="tl" style="padding: 16px 18px">
+          <div v-if="rel.deployments.length" class="tl" style="padding: 16px 18px; --tl-indent: 18px">
             <div v-for="d in rel.deployments.slice(0, 8)" :key="d.id" class="tl-item" :class="d.deployStatus === 'SUCCESS' ? 'ok' : d.deployStatus === 'ROLLED_BACK' ? 'warn' : 'fail'">
               <div class="tl-time">{{ d.deployTime }}</div>
               <div class="tl-title">{{ d.certName }}</div>
