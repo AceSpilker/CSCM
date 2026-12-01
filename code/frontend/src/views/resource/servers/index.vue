@@ -62,7 +62,7 @@ const dlg = reactive({
   visible: false, id: 0, saving: false,
   serverName: '', host: '', sshPort: 22, sshUsername: '', osType: 'ubuntu',
   privateKey: '', passphrase: '', useExisting: false, credentialId: null as number | null,
-  hostKeyFingerprint: '', hostKeyType: '', fetchingFp: false,
+  hostKeyFingerprint: '', hostKeyType: '', fetchingFp: false, httpsPort: 443,
   nginxPath: '/usr/sbin/nginx', sslBasePath: '/etc/nginx/ssl', remark: '',
 })
 async function loadCreds() {
@@ -72,14 +72,14 @@ async function loadCreds() {
 function openCreate() {
   Object.assign(dlg, { visible: true, id: 0, saving: false, serverName: '', host: '', sshPort: 22, sshUsername: '', osType: 'ubuntu',
     privateKey: '', passphrase: '', useExisting: false, credentialId: null, hostKeyFingerprint: '', hostKeyType: '', fetchingFp: false,
-    nginxPath: '/usr/sbin/nginx', sslBasePath: '/etc/nginx/ssl', remark: '' })
+    nginxPath: '/usr/sbin/nginx', sslBasePath: '/etc/nginx/ssl', httpsPort: 443, remark: '' })
 }
 const origFingerprint = ref('')
 function openEdit(row: any) {
   origFingerprint.value = row.hostKeyFingerprint || ''
   Object.assign(dlg, { visible: true, id: row.id, saving: false, serverName: row.serverName, host: row.host, sshPort: row.sshPort,
     sshUsername: row.sshUsername, osType: row.osType || 'ubuntu', privateKey: '', passphrase: '', useExisting: true,
-    credentialId: row.credentialId, hostKeyFingerprint: row.hostKeyFingerprint, hostKeyType: row.hostKeyType, fetchingFp: false,
+    credentialId: row.credentialId, hostKeyFingerprint: row.hostKeyFingerprint, hostKeyType: row.hostKeyType, fetchingFp: false, httpsPort: row.httpsPort || 443,
     nginxPath: row.nginxPath, sslBasePath: row.sslBasePath, remark: row.remark })
 }
 
@@ -102,7 +102,7 @@ function payload() {
     credentialId: dlg.useExisting ? dlg.credentialId : null,
     privateKey: dlg.useExisting ? '' : dlg.privateKey, passphrase: dlg.useExisting ? '' : dlg.passphrase,
     hostKeyFingerprint: dlg.hostKeyFingerprint, hostKeyType: dlg.hostKeyType,
-    nginxPath: dlg.nginxPath, sslBasePath: dlg.sslBasePath, remark: dlg.remark,
+    nginxPath: dlg.nginxPath, sslBasePath: dlg.sslBasePath, httpsPort: dlg.httpsPort, remark: dlg.remark,
   }
 }
 
@@ -340,6 +340,8 @@ onMounted(async () => {
           </div>
           <div class="hint">必须核对并确认指纹，指纹变化时拒绝连接（不可关闭该校验）</div></div>
         <div class="field"><label>Nginx 可执行文件</label><input v-model="dlg.nginxPath" class="finput mono" placeholder="/usr/sbin/nginx" /></div>
+        <div class="field"><label>HTTPS 端口</label><input v-model.number="dlg.httpsPort" class="finput" type="number" min="1" max="65535" />
+          <div class="hint">健康检查从中央服务器探测该端口（业务 nginx 非 443 时必填，如 9443）</div></div>
         <div class="field"><label>证书部署目录</label><input v-model="dlg.sslBasePath" class="finput mono" placeholder="/etc/nginx/ssl" />
           <div class="hint">按 域名/releases/版本号/ 结构存放，current 软链指向当前版本</div></div>
         <div class="field full"><label>备注</label><textarea v-model="dlg.remark" class="ftextarea" placeholder="用途、负责人等" /></div>

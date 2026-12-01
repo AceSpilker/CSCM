@@ -52,7 +52,7 @@ const kv = (s: any) => [
   ['认证方式', `私钥 · ${cred.value?.credentialName || 'deploy_' + s.serverName}`], ['私钥指纹', cred.value?.publicKeyFingerprint || '—', 'mono', 'copy'],
   ['Host Key 指纹', s.hostKeyFingerprint, 'mono', 'copy'], ['操作系统', osOf(s.osType)],
   ['Nginx 路径', s.nginxPath, 'mono'], ['Nginx 版本', s.sshStatus === 'ONLINE' && s.nginxVersion ? s.nginxVersion : '—'],
-  ['证书部署目录', s.sslBasePath, 'mono'], ['目录权限', s.dirPermStatus === 'OK' ? '正常' : s.dirPermStatus === 'WARN' ? '属主异常' : '未知'],
+  ['证书部署目录', s.sslBasePath, 'mono'], ['HTTPS 端口', s.httpsPort || 443, ''], ['目录权限', s.dirPermStatus === 'OK' ? '正常' : s.dirPermStatus === 'WARN' ? '属主异常' : '未知'],
   ['磁盘使用', s.diskTotalGb ? `${s.diskUsedGb || 0}G / ${s.diskTotalGb}G（${Math.round(((s.diskUsedGb || 0) / s.diskTotalGb) * 100)}%）` : '—'], ['最近检测', s.lastCheckTime ? s.lastCheckTime.slice(0, 16) : '—'],
 ]
 
@@ -111,9 +111,9 @@ function onMore(x: string) {
   else if (x === 'toggle') toggle()
   else if (x === 'del') remove()
 }
-const edit = reactive({ nginxPath: '', sslBasePath: '', remark: '', saving: false })
+const edit = reactive({ nginxPath: '', sslBasePath: '', httpsPort: 443, remark: '', saving: false })
 function openEdit() {
-  Object.assign(edit, { nginxPath: server.value.nginxPath, sslBasePath: server.value.sslBasePath, remark: server.value.remark, saving: false })
+  Object.assign(edit, { nginxPath: server.value.nginxPath, sslBasePath: server.value.sslBasePath, httpsPort: server.value.httpsPort || 443, remark: server.value.remark, saving: false })
   more.edit = true
 }
 async function saveEdit() {

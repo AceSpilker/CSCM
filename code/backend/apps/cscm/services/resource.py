@@ -59,7 +59,7 @@ def server_payload(s: Server, counts: dict | None = None) -> dict:
         "id": s.id, "serverName": s.server_name, "host": s.host, "sshPort": s.ssh_port,
         "sshUsername": s.ssh_username, "credentialId": s.credential_id,
         "osType": s.os_type, "nginxPath": s.nginx_path, "nginxReloadMethod": s.nginx_reload_method,
-        "sslBasePath": s.ssl_base_path, "status": s.status,
+        "sslBasePath": s.ssl_base_path, "httpsPort": s.https_port, "status": s.status,
         "sshStatus": s.ssh_status, "nginxStatus": s.nginx_status, "nginxVersion": s.nginx_version,
         "sshLatencyMs": s.ssh_latency_ms,
         "diskUsedGb": s.disk_used_gb, "diskTotalGb": s.disk_total_gb,

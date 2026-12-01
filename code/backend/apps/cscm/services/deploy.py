@@ -250,7 +250,8 @@ def _run_deploy_locked(task: SslTask, cert: Certificate, server: Server) -> dict
             last_err = ""
             for attempt in range(1, 6):
                 ok, detail = health_check(server.host, domain, cert.fingerprint_sha256,
-                                          connectivity_only=(cert.health_check_mode == "connectivity_only"))
+                                          connectivity_only=(cert.health_check_mode == "connectivity_only"),
+                                          port=server.https_port or 443)
                 if ok:
                     return f"第 {attempt} 次探测通过：{detail}"
                 last_err = detail

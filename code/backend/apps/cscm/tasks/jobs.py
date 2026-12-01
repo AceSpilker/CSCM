@@ -348,9 +348,11 @@ def _cert_verify(task_id: int):
                         append_log(task.id, "目标服务器文件指纹：与最近一次部署不一致", level="ERROR", step="REMOTE")
                 except Exception as exc:  # noqa: BLE001
                     append_log(task.id, f"目标服务器指纹读取失败：{str(exc)[:120]}", level="WARN", step="REMOTE")
-        host = Server.objects.filter(id=cert.server_id).values_list("host", flat=True).first()
+        host_row = Server.objects.filter(id=cert.server_id).first()
+        host = host_row.host if host_row else None
         probe = (https_probe(host, cert.primary_domain, cert.fingerprint_sha256,
-                             connectivity_only=(cert.health_check_mode == "connectivity_only")) if host
+                             connectivity_only=(cert.health_check_mode == "connectivity_only"),
+                             port=host_row.https_port or 443) if host_row
                  else {"ok": False, "detail": "目标服务器不存在", "result": "FAIL"})
         ok, detail = probe["ok"], probe["detail"]
         append_log(task.id, f"HTTPS 在线检测（SNI {cert.primary_domain}）：{'通过' if ok else probe['result']} · {detail}", level="INFO" if ok else "ERROR", step="HTTPS")
@@ -403,7 +405,8 @@ def _https_check(task_id: int):
             if not server:
                 continue
             probe = https_probe(server.host, cert.primary_domain, cert.fingerprint_sha256,
-                                connectivity_only=(cert.health_check_mode == "connectivity_only"))
+                                connectivity_only=(cert.health_check_mode == "connectivity_only"),
+                                port=server.https_port or 443)
             ok, detail, level = probe["ok"], probe["detail"], probe["result"]
             append_log(task.id, f"{cert.primary_domain}：{level} · {detail}", level="INFO" if ok else ("WARN" if level == "WARN" else "ERROR"), step="HTTPS")
             HealthCheck.objects.create(certificate_id=cert.id, server_id=server.id, task_id=task.id, domain_name=cert.primary_domain,
@@ -556,7 +559,8 @@ def _check_https():
             continue
         changed["checked"] += 1
         ok, detail = health_check(server.host, cert.primary_domain, cert.fingerprint_sha256,
-                                  connectivity_only=(cert.health_check_mode == "connectivity_only"))
+                                  connectivity_only=(cert.health_check_mode == "connectivity_only"),
+                                  port=server.https_port or 443)
         result = "PASS" if ok else "FAIL"
         HealthCheck.objects.create(
             certificate_id=cert.id, server_id=server.id, domain_name=cert.primary_domain,

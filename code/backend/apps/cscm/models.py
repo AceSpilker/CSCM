@@ -46,6 +46,7 @@ class Server(BaseModel):
     os_type = models.CharField(max_length=64, blank=True, default="", verbose_name="操作系统")
     nginx_path = models.CharField(max_length=255, blank=True, default="/usr/sbin/nginx", verbose_name="Nginx 路径")
     nginx_reload_method = models.CharField(max_length=32, blank=True, default="signal", verbose_name="重载方式")
+    https_port = models.IntegerField(default=443, verbose_name="HTTPS 端口（健康检查探测用；非 443 需在此填写）")
     ssl_base_path = models.CharField(max_length=255, blank=True, default="/etc/nginx/ssl", verbose_name="证书部署根目录")
     status = models.CharField(max_length=32, default="ENABLED", db_index=True, verbose_name="状态")
     ssh_status = models.CharField(max_length=32, blank=True, default="UNKNOWN", verbose_name="SSH 状态")

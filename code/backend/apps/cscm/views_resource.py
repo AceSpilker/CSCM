@@ -214,12 +214,14 @@ class ServerViewSet(viewsets.ViewSet):
         # 驼峰入参 → 模型字段：此前直接 setattr(驼峰名) 会设置任意属性而静默丢字段（sslBasePath 等）
         _SERVER_FIELD_MAP = {"sshUsername": "ssh_username", "osType": "os_type",
                              "nginxPath": "nginx_path", "nginxReloadMethod": "nginx_reload_method",
-                             "sslBasePath": "ssl_base_path"}
-        for f in ("host", "sshUsername", "osType", "remark", "nginxPath", "nginxReloadMethod", "sslBasePath"):
+                             "sslBasePath": "ssl_base_path", "httpsPort": "https_port"}
+        for f in ("host", "sshUsername", "osType", "remark", "nginxPath", "nginxReloadMethod", "sslBasePath", "httpsPort"):
             if f in body:
                 setattr(server, _SERVER_FIELD_MAP.get(f, f), body[f])
         if "sshPort" in body:
             server.ssh_port = int(body["sshPort"] or 22)
+        if "httpsPort" in body:
+            server.https_port = int(body["httpsPort"] or 443)
         if "status" in body:
             server.status = body["status"]
         if "credentialId" in body and body["credentialId"]:
