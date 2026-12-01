@@ -25,9 +25,10 @@ CMD_SET_PERMS = "chmod 644 '{base}/{domain}/.incoming/{task_id}/fullchain.pem' &
 CMD_CREATE_RELEASE = ("mkdir -p '{base}/{domain}/releases' && "
                       "mv '{base}/{domain}/.incoming/{task_id}' '{base}/{domain}/releases/{version}' && "
                       "ls '{base}/{domain}/releases/{version}/fullchain.pem'")
-CMD_SWITCH = ("ln -sfn '{base}/{domain}/releases/{version}' '{base}/{domain}/releases/.tmp-{version}' && "
+# current 用相对软链（releases/<版本>）：业务服务器常用容器挂载证书目录，绝对软链在容器内无法解析
+CMD_SWITCH = ("ln -sfn 'releases/{version}' '{base}/{domain}/releases/.tmp-{version}' && "
               "mv -Tf '{base}/{domain}/releases/.tmp-{version}' '{base}/{domain}/current'")
-CMD_SWITCH_BACK = ("ln -sfn '{base}/{domain}/releases/{prev}' '{base}/{domain}/releases/.tmp-rb' && "
+CMD_SWITCH_BACK = ("ln -sfn 'releases/{prev}' '{base}/{domain}/releases/.tmp-rb' && "
                    "mv -Tf '{base}/{domain}/releases/.tmp-rb' '{base}/{domain}/current'")
 CMD_NGINX_TEST = "{nginx} -t"
 CMD_NGINX_RELOAD = "{nginx} -s reload 2>&1 || systemctl reload nginx 2>&1; echo RELOAD_EXIT:$?"

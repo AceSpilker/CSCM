@@ -362,9 +362,14 @@ def _cert_verify(task_id: int):
                                    chain_valid=probe["chainValid"], served_fingerprint=probe["servedFingerprint"][:64],
                                    error_message="" if ok else detail, check_time=timezone.now())
         cert.last_verify_time = timezone.now()
-        if problems:
+        # docs/workflows 状态机：检测置 ERROR 的语义是「线上证书存在但检测失败」。证书从未部署（无线上证书）时，
+        # HTTPS 不可达只是域名路由未就绪（如首次部署前），不应置 ERROR——否则部署与检测互相锁死。
+        https_only_fail = bool(problems) and all(p.startswith("HTTPS 在线检测未通过") for p in problems)
+        if problems and (cert.deployed_version or not https_only_fail):
             cert.status, cert.error_message = "ERROR", "；".join(problems)
             _alert("CERT_VERIFY", "certificate", cert.id, "CRITICAL", f"{cert.primary_domain} 证书检测异常", "；".join(problems))
+        elif https_only_fail:
+            _alert("CERT_VERIFY", "certificate", cert.id, "WARN", f"{cert.primary_domain} 尚未部署，线上暂不可达", "；".join(problems))
         else:
             _resolve_alerts("CERT_VERIFY", "certificate", cert.id)
             cert.error_message = ""
