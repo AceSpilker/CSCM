@@ -2,7 +2,7 @@
 
 注册表供「服务商类型」下拉与 types/ 接口使用：每种服务商声明策略（官方 Certbot 插件 / 内置 Hook）、
 认证方式与所需凭证字段。凭证测试四步：解密凭证 → 读取 Zone → 权限检查 → 创建并删除一条探测 TXT；
-能直连 API 的服务商（Cloudflare）执行真实探测，其余执行本地校验并在结果中标注 mode=local。
+能直连 API 的服务商（Cloudflare / 阿里云）执行真实探测，其余执行本地校验并在结果中标注 mode=local。
 """
 import json
 import secrets
@@ -30,11 +30,22 @@ ADAPTERS: dict[str, dict] = {
                     "fields": [{"key": "access_key_id", "label": "Access Key ID"}, {"key": "access_key_secret", "label": "Access Key Secret", "secret": True}]},
 }
 
-LIVE_TESTERS = {"cloudflare"}
+# 已内置 Hook 适配器（create_txt / delete_txt 可用）的服务商：预检据此快速放行 / 拦截
+HOOK_READY = {"cloudflare", "aliyun"}
+
+LIVE_TESTERS = {"cloudflare", "aliyun"}
 
 
 def adapters_registry() -> list[dict]:
     return [{"code": code, **{k: v for k, v in a.items()}} for code, a in ADAPTERS.items()]
+
+
+def hook_ready(provider_type: str) -> bool:
+    """该服务商是否已具备可执行的申请通道（官方插件或已实现的 Hook 适配器）。"""
+    adapter = ADAPTERS.get(provider_type) or {}
+    if adapter.get("strategy") == "manual_hook":
+        return provider_type in HOOK_READY
+    return adapter.get("strategy") == "certbot_plugin" and bool(adapter.get("plugin"))
 
 
 def validate_fields(provider_type: str, credential: dict) -> list[str]:
@@ -51,6 +62,64 @@ def validate_fields(provider_type: str, credential: dict) -> list[str]:
         if not any(norm.get(x) for x in aliases):
             missing.append(f["label"])
     return missing
+
+
+# ---------------------------------------------------------------- 阿里云 RPC（HMAC-SHA1 签名，docs/workflows 策略 B：内置适配器）
+
+_ALIYUN_ENDPOINT = "https://dns.aliyuncs.com"
+
+
+def _pct(value) -> str:
+    """阿里云 RFC3986 百分号编码（除 -_.~ 外全部编码）。"""
+    from urllib.parse import quote
+
+    return quote(str(value), safe="-_.~")
+
+
+def _aliyun_credential_parts(credential: dict) -> tuple[str, str]:
+    norm = {str(k).lower().replace("-", "_"): str(v) for k, v in (credential or {}).items()}
+    ak = norm.get("access_key_id") or norm.get("accesskey") or norm.get("ak") or ""
+    sk = norm.get("access_key_secret") or norm.get("accesskeysecret") or norm.get("sk") or ""
+    return ak, sk
+
+
+def _aliyun_query(credential: dict, action: str, extra: dict | None = None, *, nonce: str | None = None, timestamp: str | None = None) -> str:
+    """构造带签名的完整查询串（GET https://dns.aliyuncs.com/?<query>）。nonce / timestamp 可注入便于测试。"""
+    import base64
+    import hashlib
+    import hmac
+    import uuid
+    from datetime import datetime, timezone
+
+    ak, sk = _aliyun_credential_parts(credential)
+    params = {
+        "Format": "JSON", "Version": "2015-01-09", "AccessKeyId": ak,
+        "SignatureMethod": "HMAC-SHA1", "SignatureVersion": "1.0",
+        "SignatureNonce": nonce or str(uuid.uuid4()),
+        "Timestamp": timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "Action": action,
+    }
+    if extra:
+        params.update({k: str(v) for k, v in extra.items()})
+    canonical = "&".join(f"{_pct(k)}={_pct(v)}" for k, v in sorted(params.items()))
+    string_to_sign = "GET&%2F&" + _pct(canonical)
+    digest = hmac.new((sk + "&").encode(), string_to_sign.encode(), hashlib.sha1).digest()
+    params["Signature"] = base64.b64encode(digest).decode()
+    query = "&".join(f"{_pct(k)}={_pct(v)}" for k, v in sorted(params.items()))
+    return f"{_ALIYUN_ENDPOINT}/?{query}"
+
+
+def _aliyun_request(credential: dict, action: str, extra: dict | None = None, timeout: int = 10) -> dict:
+    """调用阿里云 DNS API 并返回 JSON；出错时响应体含 Code / Message（docs：阿里云 RPC 签名规范）。"""
+    import httpx
+
+    url = _aliyun_query(credential, action, extra)
+    with httpx.Client(timeout=timeout) as client:
+        resp = client.get(url)
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise RuntimeError(f"阿里云 API 返回非 JSON（HTTP {resp.status_code}）") from exc
 
 
 def _cf_request(token: str, method: str, path: str, body=None, timeout: int = 10):
@@ -88,6 +157,38 @@ def test_cloudflare(credential: dict, zone_name: str) -> dict:
     return {"ok": status == 200, "failedAt": None if status == 200 else "txt", "steps": steps, "mode": "live"}
 
 
+def test_aliyun(credential: dict, zone_name: str) -> dict:
+    """阿里云凭证真实测试：AccessKey 有效性 → Zone 可读 → 探测 TXT 创建并删除。"""
+    steps = []
+    data = _aliyun_request(credential, "DescribeDomains", {"PageSize": 1})
+    if data.get("Code"):
+        return {"ok": False, "failedAt": "zone",
+                "steps": [{"step": "zone", "ok": False, "detail": f"阿里云 API 错误 {data['Code']}：{data.get('Message', '')}"}],
+                "mode": "live"}
+    steps.append({"step": "zone", "ok": True, "detail": "AccessKey 有效（DescribeDomains 成功）"})
+    if zone_name:
+        records = _aliyun_request(credential, "DescribeDomainRecords",
+                                  {"DomainName": zone_name, "PageSize": 1, "TypeKeyWord": "TXT"})
+        if records.get("Code"):
+            return {"ok": False, "failedAt": "records",
+                    "steps": steps + [{"step": "records", "ok": False,
+                                       "detail": f"Zone {zone_name} 不可用：{records['Code']} {records.get('Message', '')}"}],
+                    "mode": "live"}
+        steps.append({"step": "records", "ok": True, "detail": f"Zone {zone_name} 可读（TXT 记录 {records.get('TotalCount', 0)} 条）"})
+    # 探测：创建 + 删除一条探测 TXT（验证 DNS 编辑权限，docs：测试凭证四步）
+    token = secrets.token_hex(12)
+    added = _aliyun_request(credential, "AddDomainRecord",
+                            {"DomainName": zone_name, "RR": "_acme-challenge.cscm-probe", "Type": "TXT", "Value": token, "TTL": 600})
+    if added.get("Code"):
+        return {"ok": False, "failedAt": "probe",
+                "steps": steps + [{"step": "probe", "ok": False, "detail": f"无 DNS 编辑权限：{added['Code']} {added.get('Message', '')}"}],
+                "mode": "live"}
+    if added.get("RecordId"):
+        _aliyun_request(credential, "DeleteDomainRecord", {"RecordId": added["RecordId"]})
+    steps.append({"step": "probe", "ok": True, "detail": "探测 TXT 已创建并删除（具备 DNS 编辑权限）"})
+    return {"ok": True, "failedAt": None, "steps": steps, "mode": "live"}
+
+
 def test_credentials(provider_type: str, credential: dict, zone_name: str, *, api_base: str = "") -> dict:
     """统一入口：解密由调用方完成（描述符透明解密）。返回 {ok, failedAt, steps, mode}。"""
     steps = [{"step": "decrypt", "ok": True, "detail": "凭证可解密"}]
@@ -97,7 +198,7 @@ def test_credentials(provider_type: str, credential: dict, zone_name: str, *, ap
         return {"ok": False, "failedAt": "fields", "steps": steps, "mode": "local"}
     if provider_type in LIVE_TESTERS and not api_base:
         try:
-            result = {"cloudflare": test_cloudflare}[provider_type](credential, zone_name)
+            result = {"cloudflare": test_cloudflare, "aliyun": test_aliyun}[provider_type](credential, zone_name)
         except Exception as exc:  # noqa: BLE001 网络 / 超时
             result = {"ok": False, "failedAt": "zone", "steps": [{"step": "zone", "ok": False, "detail": f"连接服务商 API 失败：{exc}"}], "mode": "live"}
         return {"ok": result["ok"], "failedAt": result["failedAt"], "steps": steps + result["steps"], "mode": result["mode"]}

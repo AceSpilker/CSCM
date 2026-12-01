@@ -49,7 +49,26 @@ def build_issue_command(*, domains: list[str], cert_name: str, email: str, stagi
     return cmd
 
 
-def run(cmd: list[str], on_line=None, timeout: int = 840) -> tuple[int, str]:
+def build_manual_issue_command(*, domains: list[str], cert_name: str, email: str, staging: bool,
+                               auth_hook: str, cleanup_hook: str) -> list[str]:
+    """策略 B（内置 Hook 适配器）：certbot --manual + 平台的 dns-auth / dns-cleanup Hook 脚本。
+
+    TXT 的创建 / 等待传播 / 清理由 Hook 内完成（docs/workflows 策略 B）；服务商经环境变量
+    CSCM_DNS_PROVIDER_ID 传入（run(..., env=...) 注入，续期场景由 provider-map.json 兜底）。
+    """
+    cmd = [certbot_bin(), "certonly", "--non-interactive", "--agree-tos",
+           "-m", email or "admin@cscm.local", "--cert-name", cert_name,
+           "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2],
+           "--expand", "--keep-until-expiring", "--preferred-challenges", "dns-01",
+           "--manual", "--manual-auth-hook", auth_hook, "--manual-cleanup-hook", cleanup_hook]
+    if staging:
+        cmd.append("--staging")
+    for d in domains:
+        cmd += ["-d", d]
+    return cmd
+
+
+def run(cmd: list[str], on_line=None, timeout: int = 840, env: dict | None = None) -> tuple[int, str]:
     """执行 certbot；逐行回调（已脱敏由调用方决定）；返回 (returncode, 合并输出)。
     Certbot 全局串行（docs/workflows 并发控制：cscm:lock:certbot，与 Certbot 自身锁文件兼容）。"""
     from apps.common.locks import LockBusy, certbot_lock
@@ -60,14 +79,14 @@ def run(cmd: list[str], on_line=None, timeout: int = 840) -> tuple[int, str]:
     except LockBusy as exc:
         raise ValueError(f"Certbot 正被其他任务占用（{exc.name}），请稍后重试") from exc
     try:
-        return _run_locked(cmd, on_line, timeout)
+        return _run_locked(cmd, on_line, timeout, env=env)
     finally:
         lock.__exit__(None, None, None)
 
 
-def _run_locked(cmd: list[str], on_line=None, timeout: int = 840) -> tuple[int, str]:
+def _run_locked(cmd: list[str], on_line=None, timeout: int = 840, env: dict | None = None) -> tuple[int, str]:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, bufsize=1)
+                            text=True, bufsize=1, env=env)
     lines: list[str] = []
     try:
         for line in proc.stdout or []:

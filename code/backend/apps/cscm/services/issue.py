@@ -12,7 +12,7 @@ from apps.cscm.errors import DOMAIN_ALREADY_COVERED, err
 from apps.cscm.models import Certificate, CertificateDomain, DnsProvider, Domain, SslTask, Server
 from apps.cscm.services import dns as dns_svc
 from apps.cscm.services import x509 as x509_svc
-from apps.cscm.services.certbot import build_issue_command, lineage_dir, run
+from apps.cscm.services.certbot import build_issue_command, build_manual_issue_command, lineage_dir, run
 
 
 def precheck(*, domain_names: list[str], server_id, dns_provider_id, environment: str) -> dict:
@@ -38,6 +38,13 @@ def precheck(*, domain_names: list[str], server_id, dns_provider_id, environment
         add("Zone 归属", zones_ok, f"须属于 {provider.zone_name}")
         add("服务商凭证", provider.credential_status in ("VALID", "UNKNOWN"),
             {"VALID": "凭证有效", "UNKNOWN": "凭证未检测（建议先测试）"}.get(provider.credential_status, "凭证异常，请先测试"))
+        # 签发通道（docs/workflows DNS-01 双策略）：官方插件型需内置插件，Hook 型需已实现的适配器
+        from apps.cscm.services.dns_adapters import ADAPTERS, hook_ready
+
+        if hook_ready(provider.provider_type):
+            add("签发通道", True, "官方插件" if ADAPTERS.get(provider.provider_type, {}).get("strategy") == "certbot_plugin" else "内置 Hook 适配器")
+        else:
+            add("签发通道", False, f"{ADAPTERS.get(provider.provider_type, {}).get('name', provider.provider_type)} 的申请适配尚未内置（当前支持 Cloudflare / 阿里云）")
 
     add("环境", environment in ("staging", "production"),
         "Staging（开发默认）" if environment == "staging" else "Production（需授权）")
@@ -56,6 +63,39 @@ def precheck(*, domain_names: list[str], server_id, dns_provider_id, environment
                 taken.append(name)
         add("域名未被占用", not taken, ("已被覆盖：" + "、".join(taken)) if taken else "全部可用")
     return {"checks": checks, "ok": all(c["ok"] for c in checks)}
+
+
+def _ensure_dns_hooks() -> tuple:
+    """策略 B：确保 dns-auth / dns-cleanup Hook 脚本已发布到 CSCM_HOOKS_DIR（缺失时自愈发布）。"""
+    import os
+    from pathlib import Path
+
+    from django.conf import settings
+    from django.core.management import call_command
+
+    hooks_dir = Path(os.environ.get("CSCM_HOOKS_DIR", "./var/hooks"))
+    if not hooks_dir.is_absolute():
+        hooks_dir = Path(settings.BASE_DIR) / hooks_dir
+    auth_hook, cleanup_hook = hooks_dir / "dns-auth.py", hooks_dir / "dns-cleanup.py"
+    if not (auth_hook.exists() and cleanup_hook.exists()):
+        call_command("install_hooks")
+    if not (auth_hook.exists() and cleanup_hook.exists()):
+        raise ValueError(f"Hook 脚本缺失且自动发布失败：{hooks_dir}")
+    return hooks_dir, auth_hook, cleanup_hook
+
+
+def _record_provider_map(hooks_dir, domain_names: list[str], provider_id: int) -> None:
+    """把 lineage / 域名 → 服务商 ID 写入 provider-map.json：续期时 Hook 不依赖任务环境即可定位服务商。"""
+    import json
+
+    path = hooks_dir / "provider-map.json"
+    try:
+        mapping = json.loads(path.read_text()) if path.exists() else {}
+    except Exception:  # noqa: BLE001 损坏则重建
+        mapping = {}
+    for n in domain_names:
+        mapping[n] = provider_id
+    path.write_text(json.dumps(mapping, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def next_lineage_name(primary: str) -> str:
@@ -84,22 +124,40 @@ def issue(task: SslTask):
         raise ValueError(f"预检未通过：{bad}")
     log(f"预检通过：{', '.join(names)} → {server.server_name}（{environment}）")
 
-    # ---- 3 写 DNS 凭证临时文件（0600，用后即删）
-    ini_path, plugin, cleanup = dns_svc.write_plugin_ini(provider)
-    try:
-        log(f"DNS 凭证已写入临时 INI（{provider.provider_type} → {plugin}）")
+    # ---- 3 DNS-01 通道：官方插件（策略 A）写凭证 INI；内置 Hook（策略 B）走 manual + 平台 Hook 脚本
+    from apps.cscm.services.dns_adapters import ADAPTERS, hook_ready
 
-        # ---- 4 构建 certbot 命令并执行
-        from apps.system.models import Config
+    from apps.system.models import Config
 
-        acme_email = Config.objects.filter(key="cert.acme.email").first()
-        email = params.get("acmeEmail") or (acme_email.value if acme_email else "") or None
+    acme_email = Config.objects.filter(key="cert.acme.email").first()
+    email = params.get("acmeEmail") or (acme_email.value if acme_email else "") or None
+
+    strategy = ADAPTERS.get(provider.provider_type, {}).get("strategy")
+    cleanup = lambda: None  # noqa: E731  两类通道各自的资源清理
+    if strategy == "manual_hook":
+        # ---- 策略 B（docs/workflows）：certbot --manual + dns-auth/dns-cleanup Hook（阿里云内置适配器）
+        if not hook_ready(provider.provider_type):
+            raise ValueError(f"{provider.provider_type} 的 Hook 适配器尚未实现（当前支持 Cloudflare / 阿里云）")
+        hooks_dir, auth_hook, cleanup_hook = _ensure_dns_hooks()
+        _record_provider_map(hooks_dir, names, provider.id)   # 续期时 Hook 按域名自查服务商，不依赖任务环境
+        cmd = build_manual_issue_command(
+            domains=names, cert_name=names[0], email=email, staging=(environment == "staging"),
+            auth_hook=str(auth_hook), cleanup_hook=str(cleanup_hook))
+        extra_env = {"CSCM_DNS_PROVIDER_ID": str(provider.id)}
+        log(f"DNS-01 走内置 Hook 适配器（{provider.provider_type}）：certbot --manual + dns-auth/dns-cleanup")
+    else:
+        # ---- 策略 A：官方 Certbot 插件，凭证写 0600 临时 INI（用后即删）
+        ini_path, plugin, cleanup = dns_svc.write_plugin_ini(provider)
         cmd = build_issue_command(
             domains=names, cert_name=names[0], email=email,
             staging=(environment == "staging"), dns_plugin=plugin, ini_path=ini_path,
             propagation_seconds=provider.propagation_seconds or 60)
+        extra_env = None
+        log(f"DNS 凭证已写入临时 INI（{provider.provider_type} → {plugin}）")
+    try:
+        # ---- 4 执行 certbot
         log("执行 certbot：" + " ".join(cmd[:2]) + " …（参数已脱敏）")
-        code, output = run(cmd, on_line=lambda line: log("  " + line[:200]))
+        code, output = run(cmd, on_line=lambda line: log("  " + line[:200]), env=extra_env)
         if code != 0:
             tail = "\n".join(output.splitlines()[-8:])
             raise ValueError(f"certbot 退出码 {code}，输出末段：\n{tail}")

@@ -21,9 +21,44 @@ def test_validate_fields_camel_and_snake():
     assert da.validate_fields("cloudflare", {"token": "t"}) == []
 
 
-def test_local_mode_for_hook_providers():
+def test_aliyun_live_flow_with_mock(monkeypatch):
+    """阿里云凭证测试：AccessKey 校验 → Zone 可读 → 探测 TXT 创建并删除（全部 mock，不触网）。"""
+    calls = []
+
+    def fake(credential, action, extra=None, timeout=10):
+        calls.append(action)
+        if action == "DescribeDomains":
+            return {"TotalCount": 1}
+        if action == "DescribeDomainRecords":
+            return {"TotalCount": 0}
+        if action == "AddDomainRecord":
+            return {"RecordId": "r1"}
+        if action == "DeleteDomainRecord":
+            return {"RequestId": "x"}
+        raise AssertionError(action)
+
+    monkeypatch.setattr(da, "_aliyun_request", fake)
     r = da.test_credentials("aliyun", {"access_key_id": "a", "access_key_secret": "b"}, "example.com")
-    assert r["ok"] and r["mode"] == "local"
+    assert r["ok"] and r["mode"] == "live"
+    assert set(calls) == {"DescribeDomains", "DescribeDomainRecords", "AddDomainRecord", "DeleteDomainRecord"}
+
+
+def test_aliyun_live_flow_error(monkeypatch):
+    def fake(credential, action, extra=None, timeout=10):
+        return {"Code": "InvalidAccessKeyId.NotFound", "Message": "The AccessKeyId does not exist"}
+    monkeypatch.setattr(da, "_aliyun_request", fake)
+    r = da.test_credentials("aliyun", {"access_key_id": "a", "access_key_secret": "b"}, "example.com")
+    assert not r["ok"] and r["failedAt"] == "zone" and "InvalidAccessKeyId" in r["steps"][1]["detail"]
+
+
+def test_aliyun_signature_is_deterministic():
+    """同一 nonce / timestamp 下查询串稳定；AccessKeyId / Action 均参与排序后的签名串。"""
+    cred = {"access_key_id": "testId", "access_key_secret": "testSecret"}
+    q1 = da._aliyun_query(cred, "DescribeDomains", {"PageSize": 1}, nonce="nonce-1", timestamp="2026-12-01T00:00:00Z")
+    q2 = da._aliyun_query(cred, "DescribeDomains", {"PageSize": 1}, nonce="nonce-1", timestamp="2026-12-01T00:00:00Z")
+    assert q1 == q2 and "Action=DescribeDomains" in q1 and "AccessKeyId=testId" in q1
+    q3 = da._aliyun_query(cred, "DescribeDomains", {"PageSize": 1}, nonce="nonce-2", timestamp="2026-12-01T00:00:00Z")
+    assert q3 != q1  # nonce 变化 → 签名变化
 
 
 def test_cloudflare_live_flow_with_mock():

@@ -1,12 +1,12 @@
 """DNS Hook 适配层（docs/workflows DNS-01 验证流程 · 策略 B）：供 dns_auth_hook / dns_cleanup_hook 管理命令调用。
 
 接口对齐 docs/backend.html DnsProviderAdapter：create_txt / delete_txt / list_txt / wait_propagation。
-官方插件型服务商由 Certbot 插件自行完成，不走本模块；Hook 型服务商（阿里云 / DNSPod / 华为云）的
-API 调用按官方签名规范实现，这里先提供 Cloudflare 直连实现与统一的未实现提示，保证 Hook 链路可运行、可测试。
+官方插件型服务商由 Certbot 插件自行完成，不走本模块；Hook 型服务商（阿里云 / DNSPod / 华为云）中
+阿里云已按官方 RPC 签名规范实现，其余先给出明确的未实现提示（预检会提前拦截，见 issue.precheck）。
 """
 import secrets
 
-from apps.cscm.services.dns_adapters import ADAPTERS, validate_fields
+from apps.cscm.services.dns_adapters import ADAPTERS, _aliyun_request, validate_fields
 
 TXT_PREFIX = "_acme-challenge."
 
@@ -17,12 +17,17 @@ def _credentials(provider) -> dict:
     return json.loads(provider.credential_ciphertext or "{}")
 
 
+def _aliyun_rr(zone: str, fqdn: str) -> str:
+    """把 _acme-challenge.<域名> 拆成阿里云的 RR + DomainName（Zone）。"""
+    return fqdn[: -len("." + zone)] if fqdn.endswith("." + zone) else fqdn
+
+
 def create_txt(provider, name: str, value: str, ttl: int = 120) -> bool:
     """创建一条 TXT 记录。返回是否成功；未实现的服务商抛 NotImplementedError。"""
+    cred = _credentials(provider)
     if provider.provider_type == "cloudflare":
         from apps.cscm.services.dns_adapters import _cf_request
 
-        cred = _credentials(provider)
         token = cred.get("api_token") or cred.get("apiToken") or cred.get("token")
         status, zones = _cf_request(token, "GET", f"/zones?name={provider.zone_name}")
         if status != 200 or not zones.get("result"):
@@ -33,14 +38,24 @@ def create_txt(provider, name: str, value: str, ttl: int = 120) -> bool:
         if status != 200 or not data.get("success"):
             raise RuntimeError(f"创建 TXT 失败：HTTP {status} {data.get('errors')}")
         return True
-    raise NotImplementedError(f"服务商类型 {provider.provider_type} 的 Hook 适配器尚未实现（{ADAPTERS.get(provider.provider_type, {}).get('name', '')}）")
+    if provider.provider_type == "aliyun":
+        # 阿里云免费版 TXT 最小 TTL 600s（QuotaExceeded.TTL），验证记录用后即删，取下限即可
+        data = _aliyun_request(cred, "AddDomainRecord",
+                               {"DomainName": provider.zone_name, "RR": _aliyun_rr(provider.zone_name, name),
+                                "Type": "TXT", "Value": value, "TTL": max(int(ttl or 120), 600)})
+        if data.get("Code"):
+            raise RuntimeError(f"阿里云创建 TXT 失败：{data['Code']} {data.get('Message', '')}")
+        return True
+    raise NotImplementedError(
+        f"服务商类型 {provider.provider_type} 的 Hook 适配器尚未实现"
+        f"（{ADAPTERS.get(provider.provider_type, {}).get('name', '')}）；预检已拦截，请改用 Cloudflare / 阿里云")
 
 
 def delete_txt(provider, name: str, value: str) -> bool:
+    cred = _credentials(provider)
     if provider.provider_type == "cloudflare":
         from apps.cscm.services.dns_adapters import _cf_request
 
-        cred = _credentials(provider)
         token = cred.get("api_token") or cred.get("apiToken") or cred.get("token")
         status, zones = _cf_request(token, "GET", f"/zones?name={provider.zone_name}")
         if status != 200 or not zones.get("result"):
@@ -50,6 +65,14 @@ def delete_txt(provider, name: str, value: str) -> bool:
         for rec in (data.get("result") or []):
             if rec.get("content", "").strip('"') == value:
                 _cf_request(token, "DELETE", f"/zones/{zone_id}/dns_records/{rec['id']}")
+        return True
+    if provider.provider_type == "aliyun":
+        data = _aliyun_request(cred, "DescribeDomainRecords",
+                               {"DomainName": provider.zone_name, "RRKeyWord": _aliyun_rr(provider.zone_name, name),
+                                "TypeKeyWord": "TXT", "PageSize": 20})
+        for rec in ((data.get("DomainRecords") or {}).get("Record") or []):
+            if str(rec.get("Value", "")).strip('"') == value and rec.get("RecordId"):
+                _aliyun_request(cred, "DeleteDomainRecord", {"RecordId": rec["RecordId"]})
         return True
     raise NotImplementedError(f"服务商类型 {provider.provider_type} 的 Hook 适配器尚未实现")
 
@@ -79,13 +102,18 @@ def wait_propagation(provider, names: list, timeout: int | None = None) -> bool:
 
 
 def auth(provider, domains: list, validation: str) -> list:
-    """manual-auth-hook：为全部待验证域名一次性创建 TXT（多域名证书只等待一次传播）。"""
+    """manual-auth-hook：为全部待验证域名一次性创建 TXT（多域名证书只等待一次传播）。
+
+    certbot 会按域名逐个调用本 Hook（每次都带 CERTBOT_ALL_DOMAINS），重复调用时先查已有记录，
+    避免创建重复 TXT（幂等，docs/workflows 并发与幂等）。
+    """
     missing = validate_fields(provider.provider_type, _credentials(provider))
     if missing:
         raise RuntimeError(f"凭证缺少字段：{'、'.join(missing)}")
     names = [TXT_PREFIX + d for d in domains]
     for n in names:
-        create_txt(provider, n, validation, ttl=120)
+        if validation not in list_txt(provider, n):
+            create_txt(provider, n, validation, ttl=120)
     ok = wait_propagation(provider, names)
     if not ok:
         raise RuntimeError(f"DNS 传播等待超时（{provider.propagation_seconds}s）：{', '.join(names)}")

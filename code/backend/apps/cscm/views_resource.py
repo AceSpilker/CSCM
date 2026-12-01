@@ -551,12 +551,24 @@ class DnsProviderViewSet(viewsets.ViewSet):
         if not p:
             raise err(404, "SYS.NOT_FOUND", "DNS 服务商不存在")
         body = request.data or {}
-        for f in ("providerName", "providerType", "strategy", "certbotPlugin", "apiBaseUrl", "remark"):
+        for f in ("providerName", "providerType", "zoneName", "strategy", "certbotPlugin", "apiBaseUrl", "remark"):
             if f in body:
                 setattr(p, {"certbotPlugin": "certbot_plugin", "apiBaseUrl": "api_base_url",
                             "providerName": "provider_name", "providerType": "provider_type"}.get(f, f), body[f])
+        if "zoneName" in body and body["zoneName"]:
+            p.zone_name = str(body["zoneName"]).strip().lower().rstrip(".")
         if "propagationSeconds" in body:
             p.propagation_seconds = int(body["propagationSeconds"] or 60)
+        if "credentialExpiresAt" in body:        # 凭证有效期可编辑（留空=长期）
+            from datetime import datetime, timedelta
+
+            from django.utils.timezone import make_aware
+
+            raw = str(body.get("credentialExpiresAt") or "").strip()
+            if raw:
+                p.credential_expires_at = make_aware(datetime.strptime(raw[:10], "%Y-%m-%d") + timedelta(hours=23, minutes=59, seconds=59))
+            else:
+                p.credential_expires_at = None
         if "status" in body:
             p.status = body["status"]
         if body.get("credential"):                   # 留空表示不修改
