@@ -164,9 +164,11 @@ def _cert_issue(task_id: int):
 
         append_log(task.id, "开始证书申请（DNS-01）", step="PRECHECK")
         result = issue(task)
-        _finish(task, True,
-                summary=f"签发成功，{result['notAfter']} 到期（Staging 环境不对互联网信任）",
-                error_code="")
+        if result.get("skipped"):
+            _finish(task, True, final_status="SKIPPED", summary=result.get("summary") or "未到续期窗口，certbot 跳过签发")
+        else:
+            suffix = "（Staging 环境不对互联网信任）" if task.params.get("environment") != "production" else ""
+            _finish(task, True, summary=f"签发成功，{result['notAfter']} 到期{suffix}", error_code="")
         append_log(task.id, f"申请完成：证书 id={result['certificateId']}", level="SUCCESS")
     except Exception as exc:  # noqa: BLE001 certbot 输出已进日志
         logger.exception("cert_issue failed")

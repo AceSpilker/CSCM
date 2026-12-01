@@ -148,3 +148,21 @@ def test_sync_certificate_domains_legacy_negated_row(server):
     _sync_certificate_domains(cert, ["legacy.example.com"], "legacy.example.com", lambda m, level="INFO": logs.append(m))
     assert CertificateDomain.objects.filter(certificate_id=cert.id, domain_id=d.id, del_flag=False).exists()
     assert CertificateDomain.all_objects.filter(certificate_id=-cert.id, del_flag=True).exists()
+
+
+@pytest.mark.django_db
+def test_domain_occupied_allows_first_issuance(server):
+    """回归：首次签发时 existing 为 None，exclude_cert_id=None 不报错；同域名已被占 → True，未占 → False。"""
+    from apps.cscm.models import Certificate, CertificateDomain, DnsProvider, Domain
+    from apps.cscm.services.issue import domain_occupied
+
+    p = DnsProvider.objects.create(provider_name="cf5", provider_type="cloudflare", strategy="certbot_plugin",
+                                   zone_name="example.com", auth_type="token", credential_ciphertext="{}")
+    d = Domain.objects.create(domain_name="first.example.com", server_id=server.id, dns_provider_id=p.id)
+    assert domain_occupied(d.id, exclude_cert_id=None) is False      # 空表 + None 排除值
+    c = Certificate.objects.create(certificate_name="c4", lineage_name="first.example.com",
+                                   primary_domain="first.example.com", server_id=server.id,
+                                   acme_environment="production", status="ACTIVE", expiry_level="NORMAL")
+    CertificateDomain.objects.create(certificate_id=c.id, domain_id=d.id, is_primary=True)
+    assert domain_occupied(d.id, exclude_cert_id=None) is True       # 被占
+    assert domain_occupied(d.id, exclude_cert_id=c.id) is False      # 排除自身（重签）

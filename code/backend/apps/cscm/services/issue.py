@@ -208,14 +208,11 @@ def issue(task: SslTask):
             tail = "\n".join(output.splitlines()[-8:])
             raise ValueError(f"certbot 退出码 {code}，输出末段：\n{tail}")
         log("certbot 执行成功")
-        if "Certificate not yet due for renewal" in output or "Certificate not yet due" in output:
-            # 未带 --force-renewal 且 lineage 有效：certbot 直接跳过（docs/workflows：未到续期窗口 → SKIPPED）
-            append_log(task.id, "lineage 已存在且未到续期窗口，certbot 跳过签发（换环境重签请使用强制续期或重新申请并选目标环境）", level="WARN")
-            from apps.cscm.tasks.jobs import _finish   # 延迟导入避免 services ↔ tasks 循环依赖
-
-            _finish(task, True, final_status="SKIPPED", summary="未到续期窗口，certbot 跳过签发（已有有效证书）")
-            return {"certificateId": (Certificate.all_objects.filter(lineage_name=names[0]).first() or Certificate()).id,
-                    "notAfter": "", "skipped": True}
+        # 未带 --force-renewal 且 lineage 有效：certbot 直接跳过（docs/workflows：未到续期窗口 → SKIPPED）。
+        # 即便跳过也照常解析入库——lineage 里的证书可能比库内记录新（如上次入库失败），同步幂等。
+        skipped = "Certificate not yet due for renewal" in output or "Certificate not yet due" in output
+        if skipped:
+            append_log(task.id, "lineage 已存在且未到续期窗口，certbot 跳过签发；已同步既有证书记录", level="WARN")
 
         # ---- 5 解析证书（certbot 输出 fullchain 路径；live/<name>/cert.pem 为叶证书）
         cert_pem = (lineage_dir(names[0]) / "cert.pem").read_text()
@@ -229,7 +226,7 @@ def issue(task: SslTask):
                 domain_row = Domain.objects.filter(domain_name=name).first()
                 if domain_row is not None:
                     locked = Domain.objects.select_for_update().filter(id=domain_row.id).first()
-                    if domain_occupied(locked.id, exclude_cert_id=existing.id):
+                    if domain_occupied(locked.id, exclude_cert_id=existing.id if existing else None):
                         raise err(*DOMAIN_ALREADY_COVERED, data={"domain": name})
             now = timezone.now()
             display = (params.get("certificateName") or "").strip() or f"{names[0]}（{'Staging' if environment == 'staging' else 'Production'}）"
@@ -256,6 +253,9 @@ def issue(task: SslTask):
             _sync_certificate_domains(cert, meta["domains"], meta["primary_domain"], log)
             log(f"证书已入库：{cert.certificate_name}（id={cert.id}，{environment}）")
 
+        if skipped:
+            return {"certificateId": cert.id, "notAfter": meta["not_after"].strftime("%Y-%m-%d"),
+                    "skipped": True, "summary": "未到续期窗口，certbot 跳过签发；已同步既有证书记录"}
         return {"certificateId": cert.id, "notAfter": meta["not_after"].strftime("%Y-%m-%d")}
     finally:
         cleanup()
