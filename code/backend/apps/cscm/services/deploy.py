@@ -162,7 +162,7 @@ def _run_deploy_locked(task: SslTask, cert: Certificate, server: Server) -> dict
 
         # ---- 2 UPLOAD（SFTP：fullchain.pem + privkey.pem → .incoming/<task_id>/）
         def do_upload():
-            run_command(client, _fmt(CMD_MKDIR_INCOMING, **ctx))
+            run_command(client, _fmt(CMD_MKDIR_INCOMING, **ctx), check=True)
             sftp = client.open_sftp()
             try:
                 fullchain, privkey = read_lineage(cert.lineage_name)
@@ -401,10 +401,15 @@ class DeployStepError(Exception):
 
 
 # ------------------------------------------------------------------ 工具
-def run_command(client, command: str) -> str:
+def run_command(client, command: str, *, check: bool = False) -> str:
+    """远端执行命令。check=True 时校验退出码（否则建目录之类的前置命令失败会被静默吞掉，
+    直到后续 SFTP 才报出无上下文的 [Errno 2] No such file，难以诊断）。"""
     _, stdout, stderr = client.exec_command(command, timeout=60)
     out = stdout.read().decode("utf-8", "replace").strip()
     err_out = stderr.read().decode("utf-8", "replace").strip()
+    exit_code = stdout.channel.recv_exit_status()
+    if check and exit_code != 0:
+        raise RuntimeError(f"远端命令失败（exit {exit_code}）：{command}｜{err_out or out or '无输出'}")
     return out or err_out
 
 
