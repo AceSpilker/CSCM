@@ -51,7 +51,14 @@ def precheck(*, domain_names: list[str], server_id, dns_provider_id, environment
     add("环境", environment in ("staging", "production"),
         "Staging（开发默认）" if environment == "staging" else "Production（需授权）")
     if environment == "production":
-        add("Production 授权", False, "生产签发需经授权并二次确认（docs：§22.3）")
+        # docs §22.3：生产签发 = 管理员授权（cert.acme.production_authorized）+ 提交时二次确认（apply 的 confirmProduction）
+        from apps.system.models import Config
+
+        authorized = (Config.objects.filter(key="cert.acme.production_authorized")
+                      .values_list("value", flat=True).first() or "").strip().lower() == "true"
+        add("Production 授权", authorized,
+            "已授权（系统配置 cert.acme.production_authorized=true）" if authorized
+            else "未授权：请管理员在 系统配置 中将 cert.acme.production_authorized 设为 true")
 
     if names:
         from apps.cscm.models import CertificateDomain as _CD

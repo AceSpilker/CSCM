@@ -228,6 +228,7 @@ class Command(BaseCommand):
             ("sys.login.failLimit", "连续失败锁定次数", "5"),
             ("password.min_length", "密码最小长度", "8"),
             ("cert.acme.environment", "默认 ACME 环境（staging / production）", "staging"),
+            ("cert.acme.production_authorized", "Production 签发授权（docs §22.3：true 后允许生产签发，仍需提交时二次确认）", "false"),
             ("cert.acme.email", "ACME 账户邮箱", ""),
             ("cert.acme.key_type", "证书私钥类型", "ecdsa"),
             ("cert.acme.propagation_seconds", "DNS 传播等待（秒）", "60"),
