@@ -102,7 +102,8 @@ onMounted(loadCaptcha)
 </template>
 
 <style scoped>
-/* 登录页不经过 AppLayout，直接挂在 #app 下：自行占满视口；品牌面板的装饰圆溢出不产生横向滚动条 */
+/* 登录页不经过 AppLayout，直接挂在 #app 下：自行占满视口；品牌面板的装饰圆（::before / ::after 定位在面板外）
+   会被 hidden 裁切——不能用 auto，否则溢出的装饰圆会在左栏拉出纵向滚动条 */
 .login { height: 100vh; height: 100dvh; }
-.login-brand { overflow-x: hidden; overflow-y: auto; }
+.login-brand { overflow: hidden; }
 </style>
