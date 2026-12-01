@@ -5,6 +5,8 @@
 执行（Celery 任务内）：写凭证 INI → certbot certonly → x509 解析 → 建 Certificate +
 CertificateDomain → SUCCESS。全程私钥不入库（在 Certbot lineage 目录）。
 """
+import os
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -143,7 +145,8 @@ def issue(task: SslTask):
         cmd = build_manual_issue_command(
             domains=names, cert_name=names[0], email=email, staging=(environment == "staging"),
             auth_hook=str(auth_hook), cleanup_hook=str(cleanup_hook))
-        extra_env = {"CSCM_DNS_PROVIDER_ID": str(provider.id)}
+        # subprocess 的 env 是整体替换：必须继承当前进程环境（Hook 里的 manage.py 需要全部 Django/DB 配置）
+        extra_env = {**os.environ, "CSCM_DNS_PROVIDER_ID": str(provider.id)}
         log(f"DNS-01 走内置 Hook 适配器（{provider.provider_type}）：certbot --manual + dns-auth/dns-cleanup")
     else:
         # ---- 策略 A：官方 Certbot 插件，凭证写 0600 临时 INI（用后即删）

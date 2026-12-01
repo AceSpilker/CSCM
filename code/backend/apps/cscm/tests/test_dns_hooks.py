@@ -66,3 +66,18 @@ def test_build_manual_issue_command():
                                      email="e@x.com", staging=True, auth_hook="/h/dns-auth.py", cleanup_hook="/h/dns-cleanup.py")
     assert "--manual" in cmd and "/h/dns-auth.py" in cmd and "/h/dns-cleanup.py" in cmd and "--staging" in cmd
     assert cmd.count("-d") == 2 and "-da.example.com" not in cmd  # -d 必须空格分隔（certbot 5.x argparse）
+
+
+def test_issue_command_email_fallback():
+    """未配置 ACME 邮箱时按 certbot 规范无邮箱注册（LE 拒绝 *.local 假邮箱，docs/backend.html acme）。"""
+    from apps.cscm.services.certbot import build_issue_command
+
+    with_email = build_manual_issue_command(domains=["a.com"], cert_name="a.com", email="e@x.com", staging=False,
+                                            auth_hook="/h/a.py", cleanup_hook="/h/c.py")
+    assert with_email[with_email.index("-m") + 1] == "e@x.com" and "--register-unsafely-without-email" not in with_email
+    no_email = build_manual_issue_command(domains=["a.com"], cert_name="a.com", email="", staging=False,
+                                          auth_hook="/h/a.py", cleanup_hook="/h/c.py")
+    assert "--register-unsafely-without-email" in no_email and "-m" not in no_email
+    plugin_no_email = build_issue_command(domains=["a.com"], cert_name="a.com", email="", staging=False,
+                                          dns_plugin="dns-cloudflare", ini_path="/tmp/cred.ini")
+    assert "--register-unsafely-without-email" in plugin_no_email and "-m" not in plugin_no_email

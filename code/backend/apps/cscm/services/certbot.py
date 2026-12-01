@@ -35,9 +35,11 @@ def build_issue_command(*, domains: list[str], cert_name: str, email: str, stagi
                         dns_plugin: str | None = None, ini_path: str | None = None,
                         propagation_seconds: int = 60) -> list[str]:
     cmd = [certbot_bin(), "certonly", "--non-interactive", "--agree-tos",
-           "-m", email or "admin@cscm.local", "--cert-name", cert_name,
+           "--cert-name", cert_name,
            "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2],
            "--expand", "--keep-until-expiring"]
+    # ACME 账户邮箱：未配置时按 certbot 规范无邮箱注册，不伪造地址（LE 会拒绝 admin@*.local 之类假邮箱）
+    cmd += ["-m", email] if (email or "").strip() else ["--register-unsafely-without-email"]
     if staging:
         cmd.append("--staging")
     if dns_plugin:
@@ -57,10 +59,11 @@ def build_manual_issue_command(*, domains: list[str], cert_name: str, email: str
     CSCM_DNS_PROVIDER_ID 传入（run(..., env=...) 注入，续期场景由 provider-map.json 兜底）。
     """
     cmd = [certbot_bin(), "certonly", "--non-interactive", "--agree-tos",
-           "-m", email or "admin@cscm.local", "--cert-name", cert_name,
+           "--cert-name", cert_name,
            "--config-dir", config_dirs()[0], "--work-dir", config_dirs()[1], "--logs-dir", config_dirs()[2],
            "--expand", "--keep-until-expiring", "--preferred-challenges", "dns-01",
            "--manual", "--manual-auth-hook", auth_hook, "--manual-cleanup-hook", cleanup_hook]
+    cmd += ["-m", email] if (email or "").strip() else ["--register-unsafely-without-email"]
     if staging:
         cmd.append("--staging")
     for d in domains:
